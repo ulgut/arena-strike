@@ -5,8 +5,8 @@ import { MAP_BY_ID } from '../sim/maps.js';
 import { makePickups } from '../sim/game.js';
 import { movePlayer } from '../sim/movement.js';
 import { WEAPONS, defaultLoadout, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
-import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP } from '../sim/constants.js';
-import { P1Controller } from '../client/input.js';
+import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP, FREEFALL_T } from '../sim/constants.js';
+import { P1Controller, HELP } from '../client/input.js';
 
 const INTERP = 0.1;      // seconds of interpolation delay for remote players
 const SEND_HZ = 30;
@@ -30,12 +30,13 @@ export class ClientSession {
     this.offset = start.time - now();
     this.rtt = 0.05;
     this.alpha = 1;
+    this.ents = []; this.nuke = null; this.rv = new Set();
     for (const r of start.roster) this.addPlayer(r);
     this.me = this.players.get(this.myId);
     this.localIds = [this.myId];
     this.ctrl = new P1Controller(app.input, 0);
     this.sendT = 0; this.pingT = 0;
-    this.helpText = 'WASD move · mouse aim · click fire · right-click / E aim · Shift/C crouch · Space jump · R reload · Q switch · Tab scores';
+    this.helpText = HELP;
     const { renderer, hud } = app;
     renderer.setViews(this.localIds); renderer.loadMap(this.map); renderer.setPickups(this.pickups);
     hud.setViews(this.localIds, ['']); hud.setMap(this.map);
@@ -44,6 +45,7 @@ export class ClientSession {
   get state() { return this; }
   get time() { return now() + this.offset; }
   isLocal(id) { return id === this.myId; }
+  revealedFor() { return this.rv; }
 
   addPlayer(r) {
     if (this.players.has(r.id)) return;
@@ -78,6 +80,8 @@ export class ClientSession {
     this.snaps.push({ tm: m.tm, entries });
     if (this.snaps.length > 30) this.snaps.shift();
     this.teamScores = m.sc;
+    this.ents = m.en || [];
+    this.nuke = m.nk ? { team: m.nk[0], at: m.nk[1] } : (this.nuke && this.nuke.done ? this.nuke : null);
     const me = this.me;
     for (const a of m.p) {
       const p = this.players.get(a[0]);
@@ -88,7 +92,7 @@ export class ClientSession {
         if (!alive && me.alive) me.alive = false;
         continue;
       }
-      p.alive = !!alive; p.wid = w;
+      p.alive = !!alive; p.wid = w; p.dual = !!(flags & 128); p.drop = !!(flags & 256); p.dropFree = flags & 512 ? 1 : 0;
       p.zoom = !!(flags & 1); p.onGround = !!(flags & 2); p.crouch = !!(flags & 4);
       const t = this.time;
       p.protectUntil = flags & 8 ? t + 1 : 0;
@@ -97,6 +101,9 @@ export class ClientSession {
     if (m.me) {
       me.power = { speed: m.me.pw[0], damage: m.me.pw[1], rapid: m.me.pw[2] };
       me.respawnAt = m.me.ra; me.killedBy = m.me.kb; me.protectUntil = m.me.pu;
+      [me.gren, me.grenRegen, me.camCd] = m.me.gd || [0, 0, 0];
+      this.rv = new Set(m.me.rv || []);
+      me.dual = !!m.me.du;
     }
   }
 
@@ -111,7 +118,7 @@ export class ClientSession {
         case 'spawn':
           if (e.id === this.myId) {
             Object.assign(me, { x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, yaw: e.yaw, pitch: 0, alive: true, onGround: true, crouch: false,
-              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0 });
+              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: !!e.drop, dropFree: FREEFALL_T, gren: 2, camCd: 0 });
           } else {
             const p = this.players.get(e.id);
             if (p) Object.assign(p, { x: e.x, y: e.y, z: e.z, yaw: e.yaw, alive: true, _snapTo: true });
@@ -130,6 +137,7 @@ export class ClientSession {
           }
           break;
         case 'pkup': if (this.pickups[e.i]) this.pickups[e.i].active = e.active; break;
+        case 'nukeboom': this.nuke = { team: e.team, at: this.time, done: true }; break;
         case 'over': this.over = true; this.winner = e.winner; if (e.scores) this.teamScores = e.scores; break;
       }
       forApp.push(e);
@@ -171,9 +179,16 @@ export class ClientSession {
       for (let i = 0; i < steps; i++) movePlayer(this.world, me, inp.fwd, inp.strafe, inp.jump && i === 0, dt / steps, speedMul, inp.crouch);
       const w = me.weapons[me.cur];
       me.zoom = !!inp.zoom && t >= (me.swapUntil || 0) && !w.reloadUntil;
-      const res = weaponTick(me, t, inp, forwardFrom(me.yaw, me.pitch));
+      const aim = forwardFrom(me.yaw, me.pitch);
+      const res = weaponTick(me, t, inp, aim);
       if (res) this.fire(res);
+      const d = aim.map(v => +v.toFixed(4));
+      if (inp.gren) this.link.send({ t: 'g', k: 'gren', d });
+      if (inp.cam) this.link.send({ t: 'g', k: 'cam', d });
     } else { me.vx = me.vz = 0; me.zoom = false; }
+    if (inp.cmd) this.link.send({ t: 'cmd', c: inp.cmd, d: forwardFrom(me.yaw, me.pitch) });
+    if (inp.emote) this.link.send({ t: 'emote', e: inp.emote });
+    if (me.landed) { me.landed = false; this.app.handleEvents([{ type: 'land', id: me.id, x: me.x, y: me.y, z: me.z }], this, this); }
     this.interpolate();
 
     this.sendT -= dt;
@@ -181,7 +196,7 @@ export class ClientSession {
       this.sendT = 1 / SEND_HZ;
       const r2 = v => Math.round(v * 100) / 100;
       this.link.sendU({ t: 'st', sq: me.sq, x: r2(me.x), y: r2(me.y), z: r2(me.z), vx: r2(me.vx), vy: r2(me.vy), vz: r2(me.vz),
-        yaw: r2(me.yaw), pitch: r2(me.pitch), g: me.onGround ? 1 : 0, w: me.weapons[me.cur].id, zm: me.zoom ? 1 : 0, c: me.crouch ? 1 : 0, rt: +this.rtt.toFixed(3) });
+        yaw: r2(me.yaw), pitch: r2(me.pitch), g: me.onGround ? 1 : 0, w: me.weapons[me.cur].id, zm: me.zoom ? 1 : 0, c: me.crouch ? 1 : 0, dr: me.drop ? (me.dropFree > 0 ? 2 : 1) : 0, rt: +this.rtt.toFixed(3) });
     }
     this.pingT -= dt;
     if (this.pingT <= 0) {

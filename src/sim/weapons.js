@@ -92,6 +92,8 @@ export function weaponTick(p, now, input, aimDir) {
       else if (p.crouch) spread *= 0.7;
       const pellets = [];
       for (let i = 0; i < def.pellets; i++) pellets.push(spreadDir(aimDir, spread));
+      // dual wield: the second gun fires too (a bit less accurate)
+      if (p.dual) for (let i = 0; i < def.pellets; i++) pellets.push(spreadDir(aimDir, spread * 1.3 + 0.004));
       result = { weapon: w.id, pellets };
       if (w.mag <= 0 && !rapid) w.reloadUntil = now + def.reload + 0.15;
     }

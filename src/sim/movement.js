@@ -1,5 +1,5 @@
 // Character movement: acceleration, gravity, AABB collision with auto step-up/step-down.
-import { GRAVITY, JUMP_V, RUN_SPEED, PLAYER_R, PLAYER_H, STEP_H, CROUCH_H, CROUCH_SPEED } from './constants.js';
+import { GRAVITY, JUMP_V, RUN_SPEED, PLAYER_R, PLAYER_H, STEP_H, MANTLE_H, CROUCH_H, CROUCH_SPEED, CHUTE_VY } from './constants.js';
 
 /**
  * p: { x,y,z, vx,vy,vz, onGround, yaw }
@@ -18,7 +18,7 @@ export function movePlayer(world, p, fwd, strafe, jump, dt, speedMul = 1, crouch
   if (wl > 1) { wx /= wl; wz /= wl; }
   const speed = RUN_SPEED * speedMul;
   const tx = wx * speed, tz = wz * speed;
-  const rate = p.onGround ? 14 : (wl > 0.01 ? 3 : 0.3);
+  const rate = p.onGround ? 14 : p.drop ? 4 : (wl > 0.01 ? 3 : 0.3);
   const k = Math.min(1, rate * dt);
   p.vx += (tx - p.vx) * k;
   p.vz += (tz - p.vz) * k;
@@ -26,6 +26,11 @@ export function movePlayer(world, p, fwd, strafe, jump, dt, speedMul = 1, crouch
   if (jump && p.onGround) { p.vy = JUMP_V; p.onGround = false; p.jumped = true; }
   p.vy -= GRAVITY * dt;
   if (p.vy < -40) p.vy = -40;
+  if (p.drop) {
+    // helicopter drop: short freefall, then the parachute opens and descent slows (with a little jolt)
+    p.dropFree -= dt;
+    if (p.dropFree <= 0) { p.vy += GRAVITY * dt; p.vy += (CHUTE_VY - p.vy) * Math.min(1, dt * 4); } // canopy lift + drag
+  }
 
   const wasGround = p.onGround;
   moveHoriz(world, p, p.vx * dt, 0, H);
@@ -50,6 +55,7 @@ export function movePlayer(world, p, fwd, strafe, jump, dt, speedMul = 1, crouch
     p.onGround = false;
   }
   p.jumped = false;
+  if (p.drop && p.onGround) { p.drop = false; p.landed = true; }
   if (p.y < world.floorY) { p.y = world.floorY; p.vy = 0; p.onGround = true; }
 }
 
@@ -58,11 +64,14 @@ function moveHoriz(world, p, dx, dz, H) {
   const nx = p.x + dx, nz = p.z + dz;
   const b = world.collide(nx, p.y, nz, PLAYER_R, H);
   if (!b) { p.x = nx; p.z = nz; return; }
-  // step up
-  if (!b.bounds && p.onGround) {
-    const top = b.maxY;
-    if (top - p.y > 0 && top - p.y <= STEP_H && !world.collide(nx, top + 0.001, nz, PLAYER_R, H)) {
-      p.x = nx; p.z = nz; p.y = top; return;
+  // step up (on ground) or mantle onto a ledge (while airborne, e.g. after jumping at a crate/container)
+  if (!b.bounds) {
+    const top = b.maxY, rise = top - p.y;
+    const limit = p.onGround ? STEP_H : MANTLE_H;
+    if (rise > 0 && rise <= limit && !world.collide(nx, top + 0.001, nz, PLAYER_R, H)) {
+      p.x = nx; p.z = nz; p.y = top;
+      if (!p.onGround) { p.vy = Math.max(p.vy, 0); p.onGround = true; p.mantled = true; }
+      return;
     }
   }
   // slide: clamp against the face

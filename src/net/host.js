@@ -1,13 +1,13 @@
 // Host session: runs the authoritative Game in this browser, relays state to every connected player.
 import { Game } from '../sim/game.js';
-import { P1Controller } from '../client/input.js';
+import { P1Controller, HELP, latch } from '../client/input.js';
 
 const SNAP_HZ = 20;
 const r2 = v => Math.round(v * 100) / 100;
 
 export function packPlayer(p, now) {
   const flags = (p.zoom ? 1 : 0) | (p.onGround ? 2 : 0) | (p.crouch ? 4 : 0) | (p.protectUntil > now ? 8 : 0) |
-    (p.power.speed > now ? 16 : 0) | (p.power.damage > now ? 32 : 0) | (p.power.rapid > now ? 64 : 0);
+    (p.power.speed > now ? 16 : 0) | (p.power.damage > now ? 32 : 0) | (p.power.rapid > now ? 64 : 0) | (p.dual ? 128 : 0) | (p.drop ? 256 : 0) | (p.drop && p.dropFree > 0 ? 512 : 0);
   return [p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), Math.ceil(p.hp), Math.ceil(p.shield), p.alive ? 1 : 0,
     p.weapons[p.cur].id, flags, p.kills, p.deaths, p.streak, p.bestStreak, r2(p.vx), r2(p.vz), p.maxHp];
 }
@@ -26,7 +26,7 @@ export class HostSession {
     this.localIds = ['h'];
     this.ctrl = new P1Controller(app.input, 0);
     this.snapT = 0;
-    this.helpText = 'WASD move · mouse aim · click fire · right-click / E aim · Shift/C crouch · Space jump · R reload · Q switch · Tab scores';
+    this.helpText = HELP;
     const { renderer, hud } = app;
     renderer.setViews(this.localIds); renderer.loadMap(g.map); renderer.setPickups(g.pickups);
     hud.setViews(this.localIds, ['HOST']); hud.setMap(g.map);
@@ -70,13 +70,16 @@ export class HostSession {
     switch (m.t) {
       case 'st': g.applyRemoteState(id, m); { const p = g.players.get(id); if (p && m.rt) p.rtt = Math.min(0.5, m.rt); } break;
       case 'f': g.remoteFire(id, m); break;
+      case 'g': g.remoteGadget(id, m); break;
+      case 'cmd': g.command(g.players.get(id), String(m.c), Array.isArray(m.d) ? m.d : null); break;
+      case 'emote': g.emote(g.players.get(id), String(m.e)); break;
     }
   }
 
   frame(dt) {
     const g = this.game;
     const me = g.players.get('h');
-    if (me) { const inp = this.ctrl.poll(me, dt); me.input = me.alive ? inp : {}; }
+    if (me) { const inp = latch(me.input, this.ctrl.poll(me, dt)); me.input = me.alive ? inp : {}; }
     g.update(dt);
     const evs = g.drainEvents();
     this.app.handleEvents(evs, g, this);
@@ -88,10 +91,11 @@ export class HostSession {
       this.snapT = 1 / SNAP_HZ;
       const now = g.time;
       const p = [...g.players.values()].map(q => packPlayer(q, now));
-      const base = { t: 'snap', tm: +now.toFixed(3), p, sc: g.teamScores };
+      const base = { t: 'snap', tm: +now.toFixed(3), p, sc: g.teamScores, en: g.ents, nk: g.nuke && !g.nuke.done ? [g.nuke.team, +g.nuke.at.toFixed(2)] : 0 };
       for (const [id, link] of this.links) {
         const q = g.players.get(id);
-        const meInfo = q ? { pw: [q.power.speed, q.power.damage, q.power.rapid].map(v => +v.toFixed(2)), ra: +q.respawnAt.toFixed(2), kb: q.killedBy || null, pu: +q.protectUntil.toFixed(2), sq: q.sq } : null;
+        const meInfo = q ? { pw: [q.power.speed, q.power.damage, q.power.rapid].map(v => +v.toFixed(2)), ra: +q.respawnAt.toFixed(2), kb: q.killedBy || null, pu: +q.protectUntil.toFixed(2), sq: q.sq,
+          gd: [q.gren || 0, +(q.grenRegen || 0).toFixed(1), +(q.camCd || 0).toFixed(1)], rv: [...g.revealed[q.team]], du: q.dual ? 1 : 0 } : null;
         link.sendU({ ...base, me: meInfo });
       }
     }

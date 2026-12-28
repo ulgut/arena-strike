@@ -224,3 +224,53 @@ export function makeJet(team) {
   g.scale.setScalar(1.3);
   return g;
 }
+
+export function makeHeli(team) {
+  const tc = TEAMS[team].color;
+  const g = new THREE.Group();
+  const body = mat(new THREE.Color(tc).multiplyScalar(0.55).getHex(), { metalness: 0.4, roughness: 0.5 });
+  const dark = mat(0x22262c, { metalness: 0.5 });
+  const glass = mat(0x1a2a3a, { metalness: 0.9, roughness: 0.1 });
+  g.add(mesh(box(2.6, 2.4, 5.5), body, 0, 0, 0));                        // cabin
+  g.add(mesh(box(2.2, 1.6, 1.6), glass, 0, 0.2, -3.2));                  // cockpit glass
+  g.add(mesh(box(0.7, 0.7, 7), body, 0, 0.5, 6));                        // tail boom
+  g.add(mesh(box(0.15, 2.2, 1.3), body, 0, 1.6, 9.2));                   // tail fin
+  g.add(mesh(box(2.6, 0.3, 0.5), mat(tc), 0, 1.25, 0.5));                // team stripe
+  g.add(mesh(box(0.25, 2.0, 2.8), mat(0x0a0a0a), 1.32, -0.1, 0.4));      // open side door (dark)
+  for (const s of [1, -1]) {                                              // skids
+    g.add(mesh(box(0.15, 0.15, 5.6), dark, s * 1.3, -1.75, 0));
+    g.add(mesh(box(0.12, 0.6, 0.12), dark, s * 1.3, -1.4, -1.5));
+    g.add(mesh(box(0.12, 0.6, 0.12), dark, s * 1.3, -1.4, 1.5));
+  }
+  const rotor = new THREE.Group(); rotor.position.y = 1.6; g.add(rotor);
+  rotor.add(mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.5, 8), dark));
+  for (let i = 0; i < 4; i++) { const b = mesh(box(0.35, 0.06, 7.5), dark, 0, 0.25, 0); b.rotation.y = i * Math.PI / 2; b.position.set(Math.sin(i * Math.PI / 2) * 3.7, 0.25, Math.cos(i * Math.PI / 2) * 3.7); rotor.add(b); }
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(7.6, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }));
+  disc.position.y = 0.28; rotor.add(disc);
+  const tail = new THREE.Group(); tail.position.set(0.45, 1.6, 9.3); g.add(tail);
+  for (let i = 0; i < 2; i++) { const b = mesh(box(0.05, 1.8, 0.2), dark); b.rotation.x = i * Math.PI / 2; tail.add(b); }
+  g.userData = { rotor, tail };
+  g.scale.setScalar(1.15);
+  return g;
+}
+
+export function makeChute(team) {
+  const tc = TEAMS[team].color;
+  const g = new THREE.Group();
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2.6),
+    [mat(tc, { side: THREE.DoubleSide }), mat(0xf2f2f2, { side: THREE.DoubleSide })]);
+  // alternate gore colours
+  canopy.geometry.clearGroups();
+  const idx = canopy.geometry.index.count, per = idx / 16;
+  for (let i = 0; i < 16; i++) canopy.geometry.addGroup(i * per, per, i % 2);
+  canopy.scale.y = 0.6; canopy.position.y = 4.4; canopy.castShadow = true;
+  g.add(canopy);
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x333333 });
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(Math.cos(a) * 1.9, 4.6, Math.sin(a) * 1.9), new THREE.Vector3(0, 1.5, 0)]);
+    g.add(new THREE.Line(geo, lineMat));
+  }
+  g.visible = false;
+  return g;
+}

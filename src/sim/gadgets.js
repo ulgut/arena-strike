@@ -237,6 +237,14 @@ export function stepGadgets(g, dt) {
 export function entities(g) {
   const r = v => Math.round(v * 100) / 100;
   const out = [];
+  for (const h of Object.values(g.helis || {})) {
+    const t = g.time;
+    if (t > h.until + 6) continue;
+    const away = Math.max(0, t - h.until);        // after the drop: tilt forward and fly off
+    const fx = -Math.sin(h.yaw), fz = -Math.cos(h.yaw);
+    const d = away * away * 6;
+    out.push(['h', h.id, r(h.x + fx * d), r(h.y + away * 4 + Math.sin(t * 1.3) * 0.4), r(h.z + fz * d), r(h.yaw), h.team]);
+  }
   for (const e of g.grenades) out.push(['g', e.id, r(e.x), r(e.y), r(e.z), 0, e.team]);
   for (const e of g.cameras) out.push(['c', e.id, r(e.x), r(e.y), r(e.z), r(e.yaw), e.team]);
   for (const e of g.drones) out.push(['d', e.id, r(e.x), r(e.y), r(e.z), r(e.yaw), e.team]);

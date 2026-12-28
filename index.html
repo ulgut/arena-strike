@@ -11,6 +11,7 @@
 <body>
   <div id="game"></div>
   <div id="hud" class="hidden"></div>
+  <div id="nukeflash"></div>
 
   <div id="clicktoplay" class="overlay hidden">
     <div class="panel small">
@@ -28,11 +29,10 @@
     <!-- MAIN -->
     <section id="scr-main" class="panel">
       <h1>ARENA<span>STRIKE</span></h1>
-      <p class="sub">Team deathmatch · bots · split-screen · peer-to-peer online</p>
+      <p class="sub">Team deathmatch · bots · peer-to-peer online</p>
       <label class="name">Your name <input id="name1" maxlength="16" placeholder="Player 1"></label>
       <div class="big-buttons">
         <button data-go="setup" data-mode="solo" class="primary">▶ Play vs Bots</button>
-        <button data-go="setup" data-mode="split">👥 Split-Screen (2 players, 1 computer)</button>
         <button data-go="online">🌐 Online (1 player per computer)</button>
         <button data-go="leaderboard">🏆 Leaderboard</button>
         <button data-go="controls">⌨ Controls</button>
@@ -40,7 +40,7 @@
       <p class="fine" id="gpu-info"></p>
     </section>
 
-    <!-- MATCH SETUP (solo / split / host) -->
+    <!-- MATCH SETUP (solo / host) -->
     <section id="scr-setup" class="panel hidden">
       <h2 id="setup-title">Match setup</h2>
       <div class="field"><span>Map</span><div id="map-cards" class="cards"></div></div>
@@ -53,14 +53,6 @@
           <div class="seg" id="seg-diff"><button data-v="normal">Normal</button><button data-v="hard" class="on">Hard</button><button data-v="insane">Insane</button></div></div>
         <div class="field"><span>Kills to win</span>
           <div class="seg" id="seg-target"><button data-v="10">10</button><button data-v="25" class="on">25</button><button data-v="50">50</button></div></div>
-      </div>
-      <div id="split-opts" class="hidden">
-        <div class="grid2">
-          <label class="field"><span>Player 2 name</span><input id="name2" maxlength="16" placeholder="Player 2"></label>
-          <div class="field"><span>Player 1 team</span><div class="seg teamseg" id="seg-p1team"></div></div>
-          <div class="field"><span>Player 2 team</span><div class="seg teamseg" id="seg-p2team"></div></div>
-        </div>
-        <p class="fine">P1 (left screen): WASD + mouse. P2 (right screen): Arrow keys, Enter = fire, Right Shift = jump, / = switch gun. Gamepads work too.</p>
       </div>
       <div id="solo-opts">
         <div class="field"><span>Your team</span><div class="seg teamseg" id="seg-soloteam"></div></div>
@@ -126,7 +118,7 @@
     <section id="scr-controls" class="panel hidden">
       <h2>Controls</h2>
       <div class="grid2">
-        <div class="card-box"><h3>Player 1 / Online</h3>
+        <div class="card-box"><h3>Keyboard + mouse / trackpad</h3>
           <table class="keys">
             <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
             <tr><td>Aim</td><td>Mouse</td></tr>
@@ -139,18 +131,6 @@
             <tr><td>Scoreboard</td><td><kbd>Tab</kbd></td></tr>
             <tr><td>Pause / menu</td><td><kbd>Esc</kbd></td></tr>
           </table></div>
-        <div class="card-box"><h3>Player 2 (split-screen)</h3>
-          <table class="keys">
-            <tr><td>Move / turn</td><td><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></td></tr>
-            <tr><td>Fire</td><td><kbd>Enter</kbd></td></tr>
-            <tr><td>Jump</td><td><kbd>Right Shift</kbd></td></tr>
-            <tr><td>Switch gun</td><td><kbd>/</kbd></td></tr>
-            <tr><td>Crouch</td><td><kbd>Right Ctrl</kbd> / <kbd>Right Option</kbd></td></tr>
-            <tr><td>Strafe (optional)</td><td><kbd>,</kbd> <kbd>.</kbd></td></tr>
-            <tr><td>Aiming up/down</td><td>automatic (aim assist)</td></tr>
-            <tr><td>Reload</td><td>automatic</td></tr>
-          </table>
-          <p class="fine">Gamepads: left stick move, right stick aim, RT fire, LT scope, A jump, X reload, Y switch.</p></div>
       </div>
       <div class="field"><span>Mouse sensitivity</span><input type="range" id="sens" min="0.2" max="3" step="0.05"></div>
       <div class="field"><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.05"></div>

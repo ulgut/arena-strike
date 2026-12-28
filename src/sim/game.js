@@ -1,7 +1,7 @@
-// Authoritative game simulation. Runs in the host's browser (or locally for solo/split-screen).
+// Authoritative game simulation. Runs in the host's browser (or locally for solo play).
 import {
   TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
-  MAX_HP, DEFAULT_KILL_TARGET, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS,
+  MAX_HP, DEFAULT_KILL_TARGET, DROP_HEIGHT, FREEFALL_T, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
 } from './constants.js';
 import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
 import { World, rayAABB } from './world.js';
@@ -50,6 +50,7 @@ export class Game {
     this.nextId = 1;
     this.usedNames = new Set();
     initGadgets(this);
+    this.helis = {};
   }
 
   // fraction of a tick elapsed since the last step (for render interpolation)
@@ -134,13 +135,21 @@ export class Game {
           // gadget taps are latched until a tick consumes them
           if (inp.gren) { useGadget(this, p, 'gren', inp.throwDir || aim); inp.gren = false; }
           if (inp.cam) { useGadget(this, p, 'cam', forwardFrom(p.yaw, p.pitch)); inp.cam = false; }
+          if (inp.cmd) { this.command(p, inp.cmd, forwardFrom(p.yaw, p.pitch)); inp.cmd = null; }
+          if (inp.emote) { this.emote(p, inp.emote); inp.emote = null; }
         }
       }
       // regen
       if (p.hp < p.maxHp && now - p.lastHurt > REGEN_DELAY) p.hp = Math.min(p.maxHp, p.hp + REGEN_RATE * dt);
       if (!this.over) this.checkPickups(p);
     }
+    for (const p of this.players.values()) if (p.landed) { p.landed = false; this.events.push({ type: 'land', id: p.id, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) }); }
     stepGadgets(this, dt);
+    if (this.timers && this.timers.length) {
+      const due = this.timers.filter(t => t.at <= now);
+      this.timers = this.timers.filter(t => t.at > now);
+      for (const t of due) t.fn();
+    }
     for (const pk of this.pickups) if (!pk.active && now >= pk.respawnAt) { pk.active = true; this.events.push({ type: 'pkup', i: pk.i, active: true }); }
     // position history for lag compensation
     for (const p of this.players.values()) {
@@ -264,7 +273,9 @@ export class Game {
       killer.streak++;
       killer.bestStreak = Math.max(killer.bestStreak, killer.streak);
       this.teamScores[killer.team]++;
+      if (killer.isBot && Math.random() < 0.12) this.later(0.6, () => this.emote(killer, ['lol', 'ez', 'gg', 'dance', 'fire'][(Math.random() * 5) | 0]));
       if (!this.nuking) for (const r of STREAK_REWARDS) if (r.streak === killer.streak) this.grantPower(killer, r);
+      this.updateDual();
       if (this.teamScores[killer.team] >= this.killTarget && !this.over) {
         this.over = true;
         this.winner = killer.team;
@@ -272,6 +283,53 @@ export class Game {
       }
     }
   }
+
+  // Dual wield goes to the top fragger once any team is within DUAL_WIELD_AT kills of winning.
+  updateDual() {
+    if (this.over || Math.max(...this.teamScores) < this.killTarget - DUAL_WIELD_AT) return;
+    let top = null;
+    for (const q of this.players.values()) if (!top || q.kills > top.kills) top = q;
+    const cur = this.dualId ? this.players.get(this.dualId) : null;
+    if (top && top !== cur && (!cur || top.kills > cur.kills)) {
+      if (cur) cur.dual = false;
+      top.dual = true;
+      this.dualId = top.id;
+      this.events.push({ type: 'dual', id: top.id });
+    }
+  }
+
+  // Team command (comms wheel). Bots react to backup/follow/spotted/medic requests.
+  command(p, c, aim) {
+    const def = COMMANDS.find(x => x.id === c);
+    if (!def || !p) return;
+    if (this.time < (p.cmdCd || 0)) return;
+    p.cmdCd = this.time + 1.2;
+    let x = p.x, y = p.y, z = p.z;
+    if (c === 'spotted' && aim) {
+      const e = this.eye(p);
+      const r = this.world.raycast(e[0], e[1], e[2], aim[0], aim[1], aim[2], 120);
+      x = e[0] + aim[0] * r.t; y = e[1] + aim[1] * r.t; z = e[2] + aim[2] * r.t;
+    }
+    this.events.push({ type: 'cmd', id: p.id, team: p.team, c, x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1) });
+    if (['backup', 'follow', 'spotted', 'medic'].includes(c)) {
+      const bots = [...this.players.values()].filter(q => q.isBot && q.alive && q.team === p.team && q !== p)
+        .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, c === 'backup' ? 3 : 2);
+      for (const b of bots) b.order = { x, y, z, until: this.time + (c === 'follow' ? 20 : 12), follow: c === 'follow' ? p.id : null };
+      if (bots.length) this.later(0.8 + Math.random() * 0.6, () => this.command(bots[0], 'omw'));
+    }
+    if (c === 'nuke') {
+      const b = [...this.players.values()].find(q => q.isBot && q.team === p.team && q !== p);
+      if (b) this.later(1, () => this.command(b, 'thanks'));
+    }
+  }
+
+  emote(p, e) {
+    if (!p || !EMOTES.find(x => x.id === e) || this.time < (p.emoteCd || 0)) return;
+    p.emoteCd = this.time + 1.5;
+    this.events.push({ type: 'emote', id: p.id, e });
+  }
+
+  later(dt, fn) { (this.timers || (this.timers = [])).push({ at: this.time + dt, fn }); }
 
   grantPower(p, r) {
     const t = this.time;
@@ -300,18 +358,30 @@ export class Game {
         }
       }
       const score = minD - (occupied ? 1000 : 0) - (seen ? 40 : 0) + Math.random() * 6;
-      if (score > bestScore) { bestScore = score; best = { x: s.x, y, z: s.z }; }
+      if (score > bestScore) { bestScore = score; best = { x: s.x + (Math.random() - 0.5) * 3, y, z: s.z + (Math.random() - 0.5) * 3, src: s }; }
     }
+    // drop in from a helicopter above the spawn point (lowered if something is overhead)
+    let dropY = best.y + DROP_HEIGHT;
+    while (dropY > best.y + 4 && this.world.collide(best.x, dropY, best.z)) dropY -= 2;
+    for (let y = best.y + 2; y < dropY; y += 1) if (this.world.collide(best.x, y, best.z)) { dropY = best.y; break; }
+    const zone = zones.find(zz => this.map.spawns[zz].includes(best.src)) ?? zones[0];
+    const zs = this.map.spawns[zone];
+    const hx = zs.reduce((a, s) => a + s.x, 0) / zs.length, hz = zs.reduce((a, s) => a + s.z, 0) / zs.length;
+    const heli = this.helis[zone] || (this.helis[zone] = { id: 'h' + zone, team: p.team, t0: this.time });
+    Object.assign(heli, { x: hx, z: hz, y: dropY + 4, team: p.team, until: this.time + 5, yaw: Math.atan2(hx, hz) });
+    if (this.time - heli.t0 > 30 || heli.gone) { heli.t0 = this.time; heli.gone = false; }
+    const dropping = dropY > best.y + 4;
     Object.assign(p, {
-      x: best.x, y: best.y, z: best.z, vx: 0, vy: 0, vz: 0, onGround: true,
+      x: best.x, y: dropping ? dropY : best.y, z: best.z, vx: 0, vy: 0, vz: 0, onGround: !dropping,
+      drop: dropping, dropFree: FREEFALL_T, landed: false,
       yaw: Math.atan2(best.x, best.z), pitch: 0,
-      hp: p.maxHp, shield: 0, alive: true, protectUntil: this.time + SPAWN_PROTECT,
+      hp: p.maxHp, shield: 0, alive: true, protectUntil: this.time + SPAWN_PROTECT + (dropping ? 6 : 0),
       cur: 0, swapUntil: 0, lastHurt: -99, hist: [], crouch: false, sq: (p.sq || 0) + 1,
     });
     p.weapons = p.isBot ? botLoadout() : defaultLoadout();
     resetPlayerGadgets(p);
     if (p.bot) p.bot.reset();
-    this.events.push({ type: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, sq: p.sq, pu: p.protectUntil });
+    this.events.push({ type: 'spawn', id: p.id, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: p.yaw, sq: p.sq, pu: p.protectUntil, drop: p.drop ? 1 : 0 });
   }
 
   checkPickups(p) {
@@ -350,6 +420,7 @@ export class Game {
     p.yaw = s.yaw; p.pitch = s.pitch; p.onGround = !!s.g;
     p.zoom = !!s.zm;
     p.crouch = !!s.c;
+    p.drop = !!s.dr; p.dropFree = s.dr === 2 ? 1 : 0;
     if (s.w && WEAPONS[s.w]) {
       if (p.weapons[p.cur].id !== s.w) {
         const idx = p.weapons.findIndex(w => w.id === s.w);

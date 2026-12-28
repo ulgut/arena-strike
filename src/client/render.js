@@ -1,8 +1,8 @@
-// Three.js renderer: map building, avatars, first-person viewmodels, effects, split-screen viewports.
+// Three.js renderer: map building, avatars, first-person viewmodels, effects.
 import * as THREE from 'three';
 import { getTexture, radialSprite, textSprite } from './textures.js';
-import { makeSoldier, setSoldierGun, makeGun, makePickup } from './models.js';
-import { EYE_H, CROUCH_EYE, TEAMS } from '../sim/constants.js';
+import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute } from './models.js';
+import { EYE_H, CROUCH_EYE, TEAMS, EMOTES } from '../sim/constants.js';
 import { WEAPONS } from '../sim/weapons.js';
 import { sfx } from './audio.js';
 
@@ -170,6 +170,21 @@ export class Renderer {
     this.flashTex = radialSprite('rgba(255,200,90,1)');
     this.trIdx = 0; this.spIdx = 0;
     this.avatars = new Map();
+    this.entMeshes = new Map();
+    // explosion pools: fireballs (additive), smoke (normal blend), shockwave rings
+    this.fireTex = radialSprite('rgba(255,170,60,1)');
+    this.smokeTex = radialSprite('rgba(70,70,70,1)');
+    this.booms = [];
+    for (let i = 0; i < 40; i++) {
+      const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.fireTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      const sm = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, transparent: true, depthWrite: false }));
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd2a0, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+      f.visible = sm.visible = ring.visible = false;
+      scene.add(f); scene.add(sm); scene.add(ring);
+      this.booms.push({ f, sm, ring, t: 0, life: 0, r: 1 });
+    }
+    this.boomIdx = 0;
+    this.shake = 0;
     this.setViews(this.views.map(v => v.pid));
   }
 
@@ -245,6 +260,12 @@ export class Renderer {
         o.position.set(ip.x, ip.y, ip.z);
         o.rotation.set(0, ip.yaw, 0);
         const u = o.userData;
+        if (!a.chute) { a.chute = makeChute(p.team); o.add(a.chute); if (a.layer != null) a.chute.traverse(x => x.layers.set(a.layer)); }
+        const freefall = p.drop && p.dropFree > 0, chuting = p.drop && !freefall;
+        a.chute.visible = chuting;
+        if (chuting) { a.chuteOpen = Math.min(1, (a.chuteOpen || 0) + dt * 3); a.chute.scale.set(a.chuteOpen, 0.3 + a.chuteOpen * 0.7, a.chuteOpen); a.chute.rotation.z = Math.sin(time * 1.7) * 0.08; o.rotation.z = Math.sin(time * 1.7) * 0.05; }
+        else a.chuteOpen = 0;
+        if (freefall) o.rotation.x = -1.25;   // belly-down skydive
         // velocity-driven walk cycle (smoothed), split into forward/side components
         const vx = p.vx || 0, vz = p.vz || 0;
         const sp = Math.hypot(vx, vz);
@@ -258,11 +279,31 @@ export class Renderer {
         a.cr = (a.cr || 0) + ((p.crouch ? 1 : 0) - (a.cr || 0)) * Math.min(1, dt * 12);
         u.legs[0].rotation.x = swing * (1 - a.cr * 0.6) - a.air * 0.6 + a.cr * 1.0;
         u.legs[1].rotation.x = -swing * (1 - a.cr * 0.6) + a.air * 0.3 + a.cr * 0.5;
+        if (p.drop) { u.legs[0].rotation.x = 0.25 + Math.sin(time * 3) * 0.15; u.legs[1].rotation.x = -0.1 - Math.sin(time * 3) * 0.15; }
         u.hips.position.y = 0.92 - a.cr * 0.42;
         a.kick = Math.max(0, (a.kick || 0) - dt * 8);
         u.arms.rotation.x = p.pitch + a.kick * 0.12;
         u.arms.position.z = a.kick * 0.05;
         u.head.rotation.x = p.pitch * 0.5;
+        // dual wield: second gun in the left hand
+        if (p.dual && (!u.gun2 || u.gun2Id !== wid(p))) {
+          if (u.gun2) u.arms.remove(u.gun2);
+          u.gun2 = makeGun(wid(p)); u.gun2.scale.setScalar(1.25); u.gun2.position.set(-0.22, -0.07, -0.4); u.arms.add(u.gun2); u.gun2Id = wid(p);
+          if (a.layer != null) u.gun2.traverse(x => x.layers.set(a.layer));
+        }
+        if (u.gun2) u.gun2.visible = !!p.dual;
+        // emote animation
+        u.torso.rotation.y = 0;
+        if (a.emote && a.emote.t > 0) {
+          a.emote.t -= dt;
+          const et = 3 - a.emote.t;
+          if (a.emote.e === 'wave') { u.arms.rotation.x = -1.6; u.arms.rotation.z = Math.sin(et * 10) * 0.4; }
+          else if (a.emote.e === 'dance') { u.torso.rotation.y = Math.sin(et * 6) * 0.6; o.position.y += Math.abs(Math.sin(et * 8)) * 0.25; u.arms.rotation.x = Math.sin(et * 8) * 0.8 - 0.6; }
+          else if (a.emote.e === 'salute') { u.arms.rotation.x = -1.2; u.head.rotation.x = 0.1; }
+          else if (a.emote.e === 'facepalm') { u.arms.rotation.x = -1.0; u.head.rotation.x = 0.5; }
+          else if (a.emote.e === 'lol') { u.torso.rotation.x = Math.sin(et * 14) * 0.1 - 0.1; }
+          if (a.emote.t <= 0) { u.arms.rotation.z = 0; if (a.bubble) a.bubble.visible = false; }
+        } else u.arms.rotation.z = 0;
         u.torso.rotation.x = -Math.min(1, a.sp / 7) * 0.12 * (fwdV < -0.5 ? -1 : 1);
         u.torso.rotation.z = 0;
         u.torso.position.y = 0.92 - a.cr * 0.42 + Math.abs(Math.cos(a.walk)) * 0.045 * amp;
@@ -299,6 +340,15 @@ export class Renderer {
       });
     }
 
+    this.updateEnts(state, dt);
+    for (const b of this.booms) if (b.life > 0) {
+      b.t += dt; const k = b.t / b.life;
+      if (k >= 1) { b.life = 0; b.f.visible = b.sm.visible = b.ring.visible = false; continue; }
+      b.f.scale.setScalar(b.r * (0.6 + k * 1.4)); b.f.material.opacity = Math.max(0, 1 - k * 2.2);
+      b.sm.scale.setScalar(b.r * (0.8 + k * 1.8)); b.sm.position.y = b.y + k * b.r * 0.8; b.sm.material.opacity = Math.max(0, 0.7 * (1 - k));
+      b.ring.scale.setScalar(b.r * (0.3 + k * 2.2)); b.ring.material.opacity = Math.max(0, 0.8 * (1 - k * 3));
+    }
+    this.shake *= Math.exp(-dt * 6);
     // effects
     for (const t of this.tracers) if (t.life > 0) {
       t.life -= dt; t.m.material.opacity = Math.max(0, t.life / 0.07) * 0.9;
@@ -330,7 +380,8 @@ export class Renderer {
       v.camY += (eyeY - v.camY) * Math.min(1, dt * 14);
       cam.position.set(ip.x, v.camY, ip.z);
       v.camKick *= Math.exp(-dt * 12);
-      cam.rotation.set(p.pitch + v.camKick, p.yaw, 0);
+      const sh = this.shake * 0.03;
+      cam.rotation.set(p.pitch + v.camKick + (Math.random() - 0.5) * sh, p.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
     } else {
       v.deathT += dt;
       const k = Math.min(1, v.deathT / 1.2);
@@ -359,6 +410,16 @@ export class Renderer {
       v.gun.scale.setScalar(0.42);
       v.vmRoot.add(v.gun); v.gunId = w;
       v.swapT = 0.3;
+    }
+    // dual wield: mirrored second gun on the left
+    if (p.dual && (!v.gun2 || v.gun2Id !== w)) {
+      if (v.gun2) v.vmScene.remove(v.gun2);
+      v.gun2 = makeGun(w); v.gun2.scale.setScalar(0.42); v.gun2Id = w; v.vmScene.add(v.gun2);
+    }
+    if (v.gun2) {
+      v.gun2.visible = !!p.dual && p.alive;
+      v.gun2.position.set(-0.19 + Math.sin(v.bobT + 1) * 0.01, -0.16 - v.swapT * 0.6, -0.36 + v.kick * 0.05);
+      v.gun2.rotation.set(v.kick * 0.25, 0, 0);
     }
     // sniper scope hides the gun; other guns aim down sights
     v.vmRoot.visible = p.alive && !(def.zoom && v.zoomF > 1.5);
@@ -413,7 +474,8 @@ export class Renderer {
     const shooter = state.players.get(ev.s);
     const view = this.views.find(v => v.pid === ev.s);
     let ox = ev.o[0], oy = ev.o[1], oz = ev.o[2];
-    if (view) {
+    if (ev.src === 'drone') { /* drone shots start at the drone */ }
+    else if (view) {
       const def = WEAPONS[ev.w];
       view.kick = 1; view.camKick += def ? def.recoil : 0.02; view.flashT = 0.05;
       // start tracer slightly in front/right of the eye so it reads as coming from the gun
@@ -429,7 +491,7 @@ export class Renderer {
         const fwd = new THREE.Vector3(0, -0.08, -1).applyQuaternion(c.quaternion);
         ox = c.position.x + fwd.x * 0.6; oy = c.position.y + fwd.y * 0.6; oz = c.position.z + fwd.z * 0.6;
       }
-    } else if (shooter) {
+    } else if (shooter && !ev.src) {
       const a = this.avatars.get(ev.s);
       if (a && a.obj.userData.gun) {
         const mz = a.obj.userData.gun.userData.muzzle; mz.updateWorldMatrix(true, false);
@@ -470,6 +532,85 @@ export class Renderer {
     const s = this.sparks[this.spIdx++ % this.sparks.length];
     s.s.material.map = tex; s.s.position.set(x, y, z); s.base = size; s.s.scale.setScalar(size);
     s.s.visible = true; s.life = s.max = life;
+  }
+
+  // ---------------------------------------------------------------- tech entities / explosions / emotes
+  updateEnts(state, dt) {
+    const ents = state.ents || [];
+    const seen = new Set();
+    const t = state.time;
+    for (const e of ents) {
+      const [kind, id, x, y, z, yaw, team] = e;
+      seen.add(id);
+      let m = this.entMeshes.get(id);
+      if (!m) {
+        const obj = kind === 'g' ? makeGrenade() : kind === 'c' ? makeCamera(team) : kind === 'd' ? makeDrone(team) : kind === 'h' ? makeHeli(team) : makeJet(team);
+        obj.position.set(x, y, z); obj.rotation.y = yaw;
+        this.scene.add(obj);
+        m = { obj, kind, tx: x, ty: y, tz: z, tyaw: yaw };
+        this.entMeshes.set(id, m);
+        if (kind === 'j') sfx('jet');
+        if (kind === 'h') sfx('chopper', this.audioAt(x, z, state));
+      }
+      m.tx = x; m.ty = y; m.tz = z; m.tyaw = yaw;
+      const o = m.obj, k = Math.min(1, dt * (kind === 'j' ? 8 : 12));
+      o.position.x += (x - o.position.x) * k; o.position.y += (y - o.position.y) * k; o.position.z += (z - o.position.z) * k;
+      let dy = yaw - o.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); o.rotation.y += dy * k;
+      const u = o.userData;
+      if (kind === 'g') u.led.visible = Math.sin(t * 20) > 0;
+      if (kind === 'c') u.led.visible = Math.sin(t * 6) > 0;
+      if (kind === 'd') { for (const r of u.rotors) r.rotation.y += dt * 40; o.position.y += Math.sin(t * 3) * 0.003; }
+      if (kind === 'j') { o.rotation.z = Math.sin(t * 1.5) * 0.08; }
+      if (kind === 'h') { u.rotor.rotation.y += dt * 28; u.tail.rotation.x += dt * 40; o.rotation.x = Math.max(0, Math.min(0.3, (y - (m.baseY ??= y)) * 0.05)); o.rotation.z = Math.sin(t * 0.9) * 0.04; }
+    }
+    for (const [id, m] of this.entMeshes) if (!seen.has(id)) { this.scene.remove(m.obj); this.entMeshes.delete(id); }
+  }
+
+  audioAt(x, z, state) {
+    let best = null, bd = 1e9;
+    for (const v of this.views) { const p = state.players.get(v.pid); if (p) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } } }
+    if (!best) return { dist: 0, pan: 0 };
+    const ang = Math.atan2(-(x - best.x), -(z - best.z)) - best.yaw;
+    return { dist: bd, pan: -Math.sin(ang) * 0.8 };
+  }
+
+  dust(x, y, z) { for (let i = 0; i < 8; i++) this.spark(x + (Math.random() - 0.5) * 1.6, y + 0.2 + Math.random() * 0.4, z + (Math.random() - 0.5) * 1.6, this.smokeTex, 0.9, 0.6); }
+
+  explosion(ev, state) {
+    const big = ev.w === 'airstrike' ? 1.6 : ev.w === 'grenade' ? 1 : 0.5;
+    const r = (ev.r || 5) * 0.55 * (ev.small ? 0.5 : 1) * (big > 1 ? 1.2 : 1);
+    for (let i = 0; i < (ev.small ? 1 : 2); i++) {
+      const b = this.booms[this.boomIdx++ % this.booms.length];
+      const jx = i ? (Math.random() - 0.5) * r : 0, jz = i ? (Math.random() - 0.5) * r : 0;
+      b.f.position.set(ev.x + jx, ev.y + 0.6, ev.z + jz); b.sm.position.set(ev.x + jx, ev.y + 0.8, ev.z + jz); b.ring.position.set(ev.x, ev.y + 0.05, ev.z);
+      b.y = ev.y + 0.8; b.r = r * (i ? 0.7 : 1); b.t = 0; b.life = 1.4;
+      b.f.visible = b.sm.visible = true; b.ring.visible = !ev.small;
+    }
+    for (let i = 0; i < 6; i++) this.spark(ev.x + (Math.random() - 0.5) * r, ev.y + Math.random() * r * 0.6, ev.z + (Math.random() - 0.5) * r, this.sparkTex, 0.5, 0.4);
+    // screen shake by distance to the nearest local view
+    let best = 1e9;
+    for (const v of this.views) { const p = state.players.get(v.pid); if (p) best = Math.min(best, Math.hypot(p.x - ev.x, p.z - ev.z)); }
+    this.shake = Math.max(this.shake, Math.max(0, 1 - best / (ev.r * 6)) * (ev.small ? 0.4 : 1.6));
+    return best;
+  }
+
+  nukeFlash() {
+    this.shake = 4;
+    const half = this.map.size / 2;
+    for (let i = 0; i < 14; i++) this.explosion({ x: (Math.random() - 0.5) * half * 1.6, y: 0, z: (Math.random() - 0.5) * half * 1.6, r: 14, w: 'airstrike' }, { players: new Map() });
+  }
+
+  emote(id, e) {
+    const a = this.avatars.get(id);
+    if (!a) return;
+    a.emote = { e, t: 3 };
+    const icon = (EMOTES.find(x => x.id === e) || {}).icon || '❗';
+    if (!a.bubble) { a.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, transparent: true })); a.bubble.scale.set(0.9, 0.9, 1); a.bubble.position.y = 2.9; a.obj.add(a.bubble); }
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d'); x.font = '96px system-ui, Apple Color Emoji, Segoe UI Emoji'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(icon, 64, 70);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    if (a.bubble.material.map) a.bubble.material.map.dispose();
+    a.bubble.material.map = tex; a.bubble.material.needsUpdate = true; a.bubble.visible = true;
   }
 
   render() {

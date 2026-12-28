@@ -18,10 +18,8 @@ Decisions made while building, with the reasoning. Anything here can be revisite
 - **Friendly fire off.** Health regenerates after 5 s without damage. 2 s spawn protection, removed when you fire.
 
 ## Controls (chosen to be easiest for players)
-- P1 / online: WASD + mouse. Right-click or E **toggles** aim (works on trackpads; holding also works). Shift (hold) or C (toggle) crouches.
-- P2 (split-screen): arrows move/turn, Enter fire, Right Shift jump, / switch gun. **Automatic reload** and **vertical aim assist**
-  so keyboard-only aiming is playable. Gamepads supported for both.
-- Split-screen is side-by-side (P1 left, P2 right), matching where each player sits at the keyboard.
+- WASD + mouse/trackpad. Right-click or E **toggles** aim (works on trackpads; holding also works). Shift (hold) or C (toggle) crouches.
+- **Split-screen was removed** (too glitchy); local play is solo vs bots, multiplayer is online (one player per computer).
 
 ## Online multiplayer
 - **Vanilla WebRTC, no libraries, no signaling/peering servers.** Players swap two compressed codes (JOIN, then REPLY)

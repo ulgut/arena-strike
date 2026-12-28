@@ -1,7 +1,11 @@
 // Keyboard / mouse / gamepad input. Produces per-player input objects and applies look rotation.
 import { WEAPONS } from '../sim/weapons.js';
+import { COMMANDS, EMOTES } from '../sim/constants.js';
 
-const GAME_KEYS = new Set(['KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
+export const HELP = 'WASD move · mouse/trackpad aim · click fire · right-click / E aim · Space jump · Shift/C crouch · R reload · Q switch · G grenade · V camera · hold T commands · hold B emotes · Tab scores';
+
+
+const GAME_KEYS = new Set(['KeyG', 'KeyV', 'KeyT', 'KeyB', 'KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'ShiftRight', 'Slash', 'Period', 'Comma', 'Numpad0', 'NumpadEnter', 'ControlRight', 'Quote', 'Semicolon']);
 
 export class Input {
@@ -24,7 +28,7 @@ export class Input {
     canvas.addEventListener('mousedown', e => {
       if (!this.enabled) return;
       if (!this.locked) { this.lock(); return; }
-      if (e.button === 0) this.mouse.b0 = true;
+      if (e.button === 0) { this.mouse.b0 = true; this.taps.add('Mouse0'); }
       if (e.button === 2) { this.mouse.b2 = true; this.taps.add('Mouse2'); }
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.mouse.b0 = false; if (e.button === 2) this.mouse.b2 = false; });
@@ -58,81 +62,107 @@ function padInput(gp, p, dt, inp) {
   inp.jump = inp.jump || b(0);
   inp.crouch = inp.crouch || b(1) || b(10);
   inp.reload = inp.reload || b(2);
-  inp.swap = inp.swap || b(3) || b(4);
+  inp.swap = inp.swap || b(3);
+  inp.gren = inp.gren || b(4);
+  inp.cam = inp.cam || b(13);
   return Math.abs(lx) > 0 || Math.abs(ly) > 0;
 }
 
-/** Player 1: WASD + mouse (+ gamepad #2 if two pads). */
+// Aim mode. 'trackpad': two-finger click starts aiming; while aiming ANY click fires (macOS reports a click
+// with a second finger resting on the pad as a right-click); E stops aiming. 'mouse': right-click toggles/holds.
+export function aimMode() {
+  const v = localStorage.getItem('fpsg1.aim');
+  if (v === 'mouse' || v === 'trackpad') return v;
+  return /Mac/i.test(navigator.platform || navigator.userAgent) ? 'trackpad' : 'mouse';
+}
+
+// One-shot actions survive until a simulation tick consumes them (frames can run with zero ticks).
+export function latch(prev, inp) {
+  if (prev) for (const k of ['gren', 'cam', 'cmd', 'emote']) if (prev[k] && !inp[k]) inp[k] = prev[k];
+  return inp;
+}
+
+const WHEEL_KEYS = { KeyT: 'cmd', KeyB: 'emote' };
+
+/** Keyboard + mouse/trackpad (+ gamepad). */
 export class P1Controller {
-  constructor(input, padIndex = -1) { this.in = input; this.padIndex = padIndex; this.label = 'P1'; this.ads = false; this.crouchT = false; }
+  constructor(input, padIndex = -1) {
+    this.in = input; this.padIndex = padIndex; this.label = 'P1';
+    this.ads = false; this.crouchT = false; this.b2Aims = false;
+    this.wheel = null;            // { kind: 'cmd'|'emote', x, y, sel }
+  }
   poll(p, dt) {
     const I = this.in;
-    // Aim: quick right-click / two-finger click / E toggles; holding right-click aims while held.
-    const b2 = I.mouse.b2;
-    if (I.tap('Mouse2')) { this.b2Down = performance.now(); this.ads = !this.ads; }
-    if (!b2 && this.b2 && performance.now() - this.b2Down > 300) this.ads = false;
-    if (I.tap('KeyE')) this.ads = !this.ads;
-    this.b2 = b2;
     const ws = p.weapons && p.weapons[p.cur];
-    if (!p.alive || (ws && ws.reloadUntil) || ws?.id !== this.adsWeapon) { if (ws?.id !== this.adsWeapon) this.ads = false; this.adsWeapon = ws?.id; }
-    if (!p.alive || (ws && ws.reloadUntil)) this.ads = false;
-    // Crouch: hold Left Shift, or tap C to toggle.
-    if (I.tap('KeyC')) this.crouchT = !this.crouchT;
-    if (!p.alive) this.crouchT = false;
     const def = ws ? WEAPONS[ws.id] : null;
+    const mode = aimMode();
+    const inp = { fwd: 0, strafe: 0, jump: false, fire: false, zoom: false, crouch: false, reload: false, swap: false };
+
+    // ---- radial wheels (hold T = commands, hold B = emotes): mouse picks a slice, release to send
+    const held = Object.keys(WHEEL_KEYS).find(k => I.k(k));
+    if (held && !this.wheel) this.wheel = { kind: WHEEL_KEYS[held], key: held, x: 0, y: 0, sel: -1 };
+    if (this.wheel) {
+      const w = this.wheel;
+      w.x += I.mouse.dx; w.y += I.mouse.dy;
+      const r = Math.hypot(w.x, w.y);
+      if (r > 120) { w.x *= 120 / r; w.y *= 120 / r; }
+      for (let i = 0; i < 8; i++) if (I.tap('Digit' + (i + 1))) { w.sel = i; w.done = true; }
+      if (r > 25) w.sel = ((Math.round(Math.atan2(w.x, -w.y) / (Math.PI / 4)) % 8) + 8) % 8;
+      I.mouse.dx = I.mouse.dy = 0;
+      const click = I.tap('Mouse0') || I.tap('Mouse2');
+      if (!I.k(w.key) || click || w.done) {
+        if (w.sel >= 0) { if (w.kind === 'cmd') inp.cmd = COMMANDS[w.sel].id; else inp.emote = EMOTES[w.sel].id; }
+        this.wheel = null;
+        I.mouse.b0 = false; I.mouse.b2 = false;
+      }
+    }
+
+    // ---- aim
+    if (!this.wheel) {
+      if (I.tap('Mouse2')) {
+        if (mode === 'trackpad') { if (!this.ads) { this.ads = true; this.b2Aims = true; } }
+        else { this.b2Down = performance.now(); this.ads = !this.ads; }
+      }
+      if (!I.mouse.b2) {
+        if (mode === 'mouse' && this.b2 && performance.now() - this.b2Down > 300) this.ads = false;
+        this.b2Aims = false;
+      }
+      this.b2 = I.mouse.b2;
+      if (I.tap('KeyE')) this.ads = !this.ads;
+    }
+    if (ws?.id !== this.adsWeapon) { this.ads = false; this.adsWeapon = ws?.id; }
+    if (!p.alive || (ws && ws.reloadUntil)) this.ads = false;
+
+    // ---- look
     const zoomF = p.zoom && def ? 1 / (def.zoom || def.ads || 1) : 1;
     const s = 0.0022 * I.sens * zoomF;
     p.yaw -= I.mouse.dx * s;
     p.pitch -= I.mouse.dy * s;
     I.mouse.dx = I.mouse.dy = 0;
-    const inp = {
-      fwd: (I.k('KeyW') ? 1 : 0) - (I.k('KeyS') ? 1 : 0),
-      strafe: (I.k('KeyD') ? 1 : 0) - (I.k('KeyA') ? 1 : 0),
-      jump: I.k('Space'),
-      fire: I.mouse.b0 || I.k('KeyF'),
-      zoom: this.ads,
-      crouch: this.crouchT || I.k('ShiftLeft'),
-      reload: I.k('KeyR'),
-      swap: I.k('KeyQ') || I.mouse.wheel !== 0,
-    };
-    // number keys select a slot directly
-    if (I.k('Digit1') && p.cur !== 0) inp.swap = true;
-    if (I.k('Digit2') && p.cur !== 1) inp.swap = true;
+
+    // ---- crouch: hold Left Shift or tap C
+    if (I.tap('KeyC')) this.crouchT = !this.crouchT;
+    if (!p.alive) this.crouchT = false;
+
+    if (!this.wheel) {
+      inp.fwd = (I.k('KeyW') ? 1 : 0) - (I.k('KeyS') ? 1 : 0);
+      inp.strafe = (I.k('KeyD') ? 1 : 0) - (I.k('KeyA') ? 1 : 0);
+      inp.jump = I.k('Space');
+      const trackpadFire = mode === 'trackpad' && this.ads && I.mouse.b2 && !this.b2Aims;
+      inp.fire = I.mouse.b0 || I.k('KeyF') || trackpadFire;
+      inp.reload = I.k('KeyR');
+      inp.swap = I.k('KeyQ') || I.mouse.wheel !== 0;
+      if (I.k('Digit1') && p.cur !== 0) inp.swap = true;
+      if (I.k('Digit2') && p.cur !== 1) inp.swap = true;
+      inp.gren = I.tap('KeyG');
+      inp.cam = I.tap('KeyV');
+    }
+    inp.zoom = this.ads;
+    inp.crouch = this.crouchT || I.k('ShiftLeft');
     I.mouse.wheel = 0;
+    I.tap('Mouse0');
     const pads = I.gamepads();
     if (this.padIndex >= 0 && pads[this.padIndex]) padInput(pads[this.padIndex], p, dt, inp);
-    p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch));
-    return inp;
-  }
-}
-
-/**
- * Player 2 (split-screen): arrow keys move/turn, Enter = fire, Right Shift = jump, / = switch gun.
- * Reload is automatic; aim assist handles up/down aiming. Gamepad #1 also works.
- */
-export class P2Controller {
-  constructor(input, padIndex = 0) { this.in = input; this.padIndex = padIndex; this.turnV = 0; this.label = 'P2'; }
-  poll(p, dt) {
-    const I = this.in;
-    const turn = (I.k('ArrowLeft') ? 1 : 0) - (I.k('ArrowRight') ? 1 : 0);
-    // smooth turn acceleration: precise taps, fast long turns
-    const target = turn * 3.2;
-    this.turnV += (target - this.turnV) * Math.min(1, dt * (turn ? 7 : 20));
-    p.yaw += this.turnV * dt;
-    const inp = {
-      fwd: (I.k('ArrowUp') ? 1 : 0) - (I.k('ArrowDown') ? 1 : 0),
-      strafe: (I.k('Period') ? 1 : 0) - (I.k('Comma') ? 1 : 0),
-      jump: I.k('ShiftRight'),
-      crouch: I.k('ControlRight') || I.k('AltRight'),
-      fire: I.k('Enter') || I.k('NumpadEnter') || I.k('Numpad0'),
-      zoom: false,
-      reload: false,
-      swap: I.k('Slash') || I.k('Quote'),
-    };
-    const pads = I.gamepads();
-    const usedStick = this.padIndex >= 0 && pads[this.padIndex] ? padInput(pads[this.padIndex], p, dt, inp) : false;
-    // keyboard player: level the view gently (aim assist does vertical aiming)
-    if (!usedStick) p.pitch *= Math.exp(-dt * 3);
     p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch));
     return inp;
   }

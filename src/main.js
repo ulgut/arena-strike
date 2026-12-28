@@ -1,12 +1,12 @@
-// App entry: menus, sessions (solo / split-screen / online), main loop, event → effects/HUD/audio.
+// App entry: menus, sessions (solo / online), main loop, event → effects/HUD/audio.
 import { Renderer } from './client/render.js';
-import { Input, P1Controller, P2Controller } from './client/input.js';
+import { Input, P1Controller, HELP, latch } from './client/input.js';
 import { Hud, scoreboardHTML } from './client/hud.js';
 import { initAudio, sfx, setVolume } from './client/audio.js';
 import { recordMatch, boardRows, clearBoard } from './client/leaderboard.js';
 import { Game } from './sim/game.js';
 import { MAPS, MAP_BY_ID } from './sim/maps.js';
-import { TEAMS } from './sim/constants.js';
+import { TEAMS, EMOTES } from './sim/constants.js';
 import { Online } from './net/online.js';
 
 const $ = s => document.querySelector(s);
@@ -15,11 +15,13 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 const cfg = Object.assign({ mode: 'solo', mapId: 'foundry', teams: 2, teamSize: 5, diff: 'hard', target: 25, p1team: 0, p2team: 1, soloteam: 0 },
   JSON.parse(localStorage.getItem('fpsg1.cfg') || '{}'));
+if (cfg.mode === 'split') cfg.mode = 'solo';
 const saveCfg = () => localStorage.setItem('fpsg1.cfg', JSON.stringify(cfg));
 
 let renderer, input, hud, online;
 let session = null;
 let lastT = performance.now();
+let sirenT = 0;
 
 // ----------------------------------------------------------------------------- app
 export const app = {
@@ -54,7 +56,7 @@ async function boot() {
 }
 
 function names() {
-  return { p1: ($('#name1').value.trim() || 'Player 1').slice(0, 16), p2: ($('#name2').value.trim() || 'Player 2').slice(0, 16) };
+  return { p1: ($('#name1').value.trim() || 'Player 1').slice(0, 16) };
 }
 
 // ----------------------------------------------------------------------------- loop
@@ -89,6 +91,18 @@ function loop(t) {
     const st = session.state;
     renderer.update(st, dt);
     hud.update(st, dt);
+    hud.updateGlobal(st);
+    const ctrls = session.locals ? session.locals.map(l => l.ctrl) : [session.ctrl];
+    ctrls.forEach((c, i) => hud.drawWheel(i, c && c.wheel));
+    // nuke siren once a second during the countdown
+    if (st.nuke && !st.nuke.done && st.nuke.at > st.time) { sirenT -= dt; if (sirenT <= 0) { sirenT = 1; sfx('siren'); } }
+    // local drop-in feedback: wind during freefall, chute pop
+    for (const id of session.localIds) {
+      const p = st.players.get(id); if (!p) continue;
+      if (p.drop && p.dropFree > 0 && !p._wind) { p._wind = true; sfx('wind'); }
+      if (p.drop && p.dropFree <= 0 && !p._chute) { p._chute = true; sfx('chute'); }
+      if (!p.drop) { p._wind = p._chute = false; }
+    }
     const tab = input.k('Tab') && !st.over;
     if (tab !== hud._tab) { hud._tab = tab; hud.showScoreboard(st, tab); }
     else if (tab && ((hud._sbT = (hud._sbT || 0) + dt) > 0.5)) { hud._sbT = 0; hud.showScoreboard(st, true); }
@@ -167,11 +181,7 @@ class LocalSession {
     this.pausable = true;
     const g = this.game = new Game({ mapId: c.mapId, teams: c.teams, killTarget: c.target, botLevel: c.diff });
     const nm = names();
-    const pads = input.gamepads().length;
-    const humans = c.mode === 'split'
-      ? [{ name: nm.p1, team: Math.min(c.p1team, c.teams - 1), ctrl: new P1Controller(input, pads > 1 ? 1 : -1), label: 'P1 · WASD + mouse' },
-         { name: nm.p2, team: Math.min(c.p2team, c.teams - 1), ctrl: new P2Controller(input, 0), assist: true, label: 'P2 · Arrows / Enter / R-Shift' }]
-      : [{ name: nm.p1, team: Math.min(c.soloteam, c.teams - 1), ctrl: new P1Controller(input, 0), label: '' }];
+    const humans = [{ name: nm.p1, team: Math.min(c.soloteam, c.teams - 1), ctrl: new P1Controller(input, 0), label: '' }];
     this.locals = humans.map(h => ({ pid: g.addPlayer({ name: h.name, team: h.team, aimAssist: !!h.assist }).id, ctrl: h.ctrl }));
     g.fillBots(c.teamSize);
     this.localIds = this.locals.map(l => l.pid);
@@ -180,9 +190,7 @@ class LocalSession {
     renderer.setPickups(g.pickups);
     hud.setViews(this.localIds, humans.map(h => h.label));
     hud.setMap(g.map);
-    this.helpText = c.mode === 'split'
-      ? '<b>P1</b> (left): WASD + mouse, click = fire, Space = jump<br><b>P2</b> (right): Arrows, Enter = fire, Right Shift = jump, / = switch gun<br>Hold Tab for scoreboard · Esc to pause'
-      : 'WASD move · mouse aim · click fire · right-click aim/scope · Space jump · R reload · Q switch · Tab scoreboard · Esc pause';
+    this.helpText = HELP;
     this.paused = true;
   }
   get state() { return this.game; }
@@ -191,7 +199,7 @@ class LocalSession {
     const g = this.game;
     for (const l of this.locals) {
       const p = g.players.get(l.pid);
-      const inp = l.ctrl.poll(p, dt);
+      const inp = latch(p.input, l.ctrl.poll(p, dt));
       p.input = p.alive ? inp : {};
       if (inp.jump && p.onGround && p.alive) sfxLocal('jump');
     }
@@ -243,6 +251,27 @@ function handleEvents(evs, st, sess) {
       case 'pickup':
         if (sess.isLocal(ev.id)) { sfx('pickup'); hud.message(ev.id, ev.kind === 'health' ? '<small>+50 HEALTH</small>' : `<small>PICKED UP ${ev.w.toUpperCase()}</small>`, 1.2); }
         break;
+      case 'boom': {
+        const d = renderer.explosion(ev, st);
+        sfx('boom', { w: ev.w, ...renderer.audioAt(ev.x, ev.z, st) });
+        void d;
+        break;
+      }
+      case 'throw': { const p = st.players.get(ev.id); if (p) sfx('throw', renderer.audioAt(p.x, p.z, st)); break; }
+      case 'camera': if (sess.isLocal(ev.id)) { sfx('beep'); hud.message(ev.id, '<small>📷 CAMERA PLACED — spotted enemies show on your team\'s minimap</small>', 2); } break;
+      case 'jet': for (const id of sess.localIds) { const me = st.players.get(id); if (me && me.team === ev.team) hud.message(id, '<span style="color:#ffd27a">✈ AIRSTRIKE INBOUND</span>', 2.5); } break;
+      case 'nuke': for (const id of sess.localIds) hud.message(id, `<span style="color:${TEAMS[ev.team].css}">☢ ${TEAMS[ev.team].name.toUpperCase()} LAUNCHED A NUKE</span><small>10 seconds…</small>`, 3); break;
+      case 'nukeboom': {
+        renderer.nukeFlash(); sfx('nuke');
+        const f = $('#nukeflash'); f.style.transition = 'none'; f.style.opacity = 1;
+        requestAnimationFrame(() => { f.style.transition = 'opacity 3s ease-out'; f.style.opacity = 0; });
+        break;
+      }
+      case 'dual': { const p = st.players.get(ev.id); if (p) for (const id of sess.localIds) hud.message(id, `<span style="color:#ffd23d">${sess.isLocal(ev.id) ? 'YOU ARE' : esc(p.name) + ' IS'} DUAL WIELDING</span><small>top fragger · 5 kills from the end</small>`, 3); sfx('dual'); break; }
+      case 'cmd': { const me = sess.localIds.map(id => st.players.get(id)).find(Boolean); if (me && me.team === ev.team) { hud.addComms(st, ev); sfx('comms'); } break; }
+      case 'emote': renderer.emote(ev.id, ev.e); if (sess.isLocal(ev.id)) hud.message(ev.id, `<span style="font-size:42px">${(EMOTES.find(x => x.id === ev.e) || {}).icon || ''}</span>`, 1.5); break;
+      case 'land': renderer.dust(ev.x, ev.y, ev.z); if (sess.isLocal(ev.id)) sfx('land'); break;
+      case 'spawn': if (sess.isLocal(ev.id) && ev.drop) hud.message(ev.id, '<span style="color:#7cf">⬇ DROPPING IN</span><small>steer with WASD · you can shoot on the way down</small>', 3); break;
       case 'over':
         setTimeout(() => showEnd(st, sess), 2200);
         for (const id of sess.localIds) hud.message(id, `<span style="color:${TEAMS[ev.winner].css}">${TEAMS[ev.winner].name.toUpperCase()} WINS</span>`, 3);
@@ -287,9 +316,7 @@ function seg(id, values, get, set, render) {
 
 function setupMenu() {
   $('#name1').value = localStorage.getItem('fpsg1.name1') || '';
-  $('#name2').value = localStorage.getItem('fpsg1.name2') || '';
   $('#name1').oninput = () => localStorage.setItem('fpsg1.name1', $('#name1').value);
-  $('#name2').oninput = () => localStorage.setItem('fpsg1.name2', $('#name2').value);
   document.body.addEventListener('click', e => {
     const b = e.target.closest('[data-go]');
     if (!b) return;
@@ -305,8 +332,6 @@ function setupMenu() {
   syncMaps();
   const teamVals = () => TEAMS.slice(0, cfg.teams).map((t, i) => [i, t.name, t.css]);
   const renderTeamSegs = () => {
-    seg('#seg-p1team', teamVals(), () => cfg.p1team, v => cfg.p1team = +v);
-    seg('#seg-p2team', teamVals(), () => cfg.p2team, v => cfg.p2team = +v);
     seg('#seg-soloteam', teamVals(), () => cfg.soloteam, v => cfg.soloteam = +v);
   };
   seg('#seg-teams', null, () => cfg.teams, v => { cfg.teams = +v; for (const k of ['p1team', 'p2team', 'soloteam']) cfg[k] = Math.min(cfg[k], cfg.teams - 1); }, renderTeamSegs);
@@ -346,8 +371,7 @@ function setupMenu() {
 
 function openSetup(mode) {
   cfg.mode = mode; saveCfg();
-  $('#setup-title').textContent = mode === 'split' ? 'Split-screen match' : mode === 'host' ? 'Online match settings' : 'Play vs bots';
-  $('#split-opts').classList.toggle('hidden', mode !== 'split');
+  $('#setup-title').textContent = mode === 'host' ? 'Online match settings' : 'Play vs bots';
   $('#solo-opts').classList.toggle('hidden', mode !== 'solo');
   $('#btn-start').textContent = mode === 'host' ? 'Start online match' : 'Start match';
   showScreen('setup');

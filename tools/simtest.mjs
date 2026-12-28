@@ -34,7 +34,11 @@ for (const map of MAPS) {
   const hero = [...g.players.values()].find(p => p.team === 0);
   const seen = {};
   const grant = kind => g.grantPower(hero, STREAK_REWARDS.find(r => r.kind === kind));
+  const victim = [...g.players.values()].find(p => p.team === 1);
+  Object.assign(victim, { x: hero.x + 6, z: hero.z, y: hero.y, alive: true, protectUntil: 0 });
+  victim.ctrl = 'remote'; // keep it still
   grant('uav'); grant('drone'); grant('airstrike');
+  g.command(hero, 'backup');
   g.cameras.push({ id: 'ctest', owner: hero.id, team: 0, x: 0, y: 1, z: 0, yaw: 0, hp: 40 });
   for (let i = 0; i < 60 * 8; i++) { g.step(TICK); for (const e of g.drainEvents()) { seen[e.type] = (seen[e.type] || 0) + 1; if (e.type === 'kill') seen['kill:' + e.w] = (seen['kill:' + e.w] || 0) + 1; if (e.type === 'shot' && e.src) seen['droneShots'] = (seen['droneShots'] || 0) + 1; } if (i === 30) seen.revealedByUav = g.revealedFor(0).size; if (i === 30) seen.ents = g.ents.map(e => e[0]).join(''); }
   hero.alive = true;
@@ -42,7 +46,19 @@ for (const map of MAPS) {
   const before = g.teamScores[0];
   for (let i = 0; i < 60 * 11; i++) { g.step(TICK); for (const e of g.drainEvents()) seen[e.type] = (seen[e.type] || 0) + 1; }
   const enemiesAlive = [...g.players.values()].filter(p => p.team === 1 && p.alive).length;
-  const ok = seen.revealedByUav > 0 && seen.jet === 1 && seen.boom >= 7 && seen.droneShots > 0 && seen.nukeboom === 1 && g.over && g.winner === 0 && enemiesAlive === 0;
-  console.log(`tech test: uavRevealed=${seen.revealedByUav} ents=${seen.ents} jet=${seen.jet} booms=${seen.boom} droneShots=${seen.droneShots} airstrikeKills=${seen['kill:airstrike'] || 0} nukeKills=${g.teamScores[0] - before} over=${g.over} winner=${g.winner} => ${ok ? 'PASS' : 'FAIL'}`);
+  const ok = seen.cmd >= 1 && seen.revealedByUav > 0 && seen.jet === 1 && seen.boom >= 7 && seen.droneShots > 0 && seen.nukeboom === 1 && g.over && g.winner === 0 && enemiesAlive === 0;
+  console.log(`tech test: cmds=${seen.cmd} uavRevealed=${seen.revealedByUav} ents=${seen.ents} jet=${seen.jet} booms=${seen.boom} droneShots=${seen.droneShots} airstrikeKills=${seen['kill:airstrike'] || 0} nukeKills=${g.teamScores[0] - before} over=${g.over} winner=${g.winner} => ${ok ? 'PASS' : 'FAIL'}`);
+  if (!ok) process.exit(1);
+}
+
+// ---- dual wield kicks in 5 kills before the target
+{
+  const g = new Game({ mapId: 'neon', teams: 2, killTarget: 25, botLevel: 'normal' });
+  g.fillBots(4);
+  let dualAt = null, dualId = null;
+  while (!g.over && g.time < 600) { g.step(TICK); for (const e of g.drainEvents()) if (e.type === 'dual' && dualAt === null) { dualAt = Math.max(...g.teamScores); dualId = e.id; } }
+  const top = [...g.players.values()].sort((a, b) => b.kills - a.kills)[0];
+  const ok = dualAt !== null && dualAt >= 20 && g.players.get(g.dualId).dual;
+  console.log(`dual test: first dual at team score ${dualAt} (${dualId}); final holder ${g.dualId}, top fragger ${top.id} => ${ok ? 'PASS' : 'FAIL'}`);
   if (!ok) process.exit(1);
 }

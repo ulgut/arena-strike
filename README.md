@@ -7,7 +7,6 @@ A browser team-deathmatch FPS. **Play: https://ulgut.github.io/arena-strike**
 - Bots that fill empty slots (Normal / Hard / Insane). They strafe, jump, retreat to heal and path across floors
 - 5 guns (rifle, pistol, SMG, shotgun, sniper), aim down sights, real sniper scope, crouch, reload animations
 - Kill-streak rewards: speed, damage, overshield, rapid fire, juggernaut
-- **Split-screen**: 2 players on one computer (P1 WASD + mouse, P2 arrows + Enter + Right Shift, gamepads too)
 - **Online**: 1 player per computer over vanilla WebRTC. No servers and no libraries; players swap a join code and a reply code
 - Teammate-only minimap, kill feed, scoreboard (Tab), all-time leaderboard (stored in your browser)
 - WebGPU renderer (Three.js) with automatic WebGL2 fallback (`?gpu=webgl` to force)

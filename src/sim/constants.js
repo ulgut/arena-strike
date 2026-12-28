@@ -1,7 +1,7 @@
 // Shared gameplay constants. Pure data: used by the simulation (host) and clients.
 export const TICK = 1 / 60;
 export const GRAVITY = 24;
-export const JUMP_V = 8.4;
+export const JUMP_V = 9.4;           // apex ~1.84 m: clears crates (1.5 m) and barriers
 export const RUN_SPEED = 7.2;
 export const PLAYER_R = 0.4;
 export const PLAYER_H = 1.8;
@@ -11,8 +11,13 @@ export const CROUCH_EYE = 1.05;
 export const CROUCH_SPEED = 0.5;
 export const HEAD_Y = 1.42;          // hits above feet+HEAD_Y count as headshots
 export const STEP_H = 0.6;           // max auto step-up height
+export const MANTLE_H = 1.0;         // while airborne, ledges up to this far above your feet are climbed automatically
 export const RESPAWN_TIME = 3.5;
 export const SPAWN_PROTECT = 2.0;
+// Helicopter drop-in spawns: freefall for a moment, then a parachute you can steer (and shoot from).
+export const DROP_HEIGHT = 45;
+export const FREEFALL_T = 1.4;
+export const CHUTE_VY = -5;
 export const REGEN_DELAY = 5;
 export const REGEN_RATE = 14;         // hp per second
 export const MAX_HP = 100;
@@ -42,6 +47,29 @@ export const STREAK_REWARDS = [
   { streak: 8,  kind: 'airstrike', label: 'FIGHTER JET AIRSTRIKE INBOUND' },
   { streak: 10, kind: 'rapid',     label: 'RAPID FIRE',   dur: 15 },
   { streak: 12, kind: 'nuke',      label: '☢ TACTICAL NUKE INCOMING' },
+];
+
+export const DUAL_WIELD_AT = 5;       // when any team is this close to winning, the top fragger dual-wields
+
+export const COMMANDS = [
+  { id: 'backup', label: 'Need backup!', icon: '🆘' },
+  { id: 'nuke', label: 'I need a nuke!', icon: '☢️' },
+  { id: 'spotted', label: 'Enemy spotted!', icon: '👁️' },
+  { id: 'follow', label: 'Follow me!', icon: '➡️' },
+  { id: 'hold', label: 'Hold this position', icon: '🛡️' },
+  { id: 'omw', label: 'On my way!', icon: '🏃' },
+  { id: 'medic', label: 'Need health!', icon: '➕' },
+  { id: 'thanks', label: 'Thanks!', icon: '🙏' },
+];
+export const EMOTES = [
+  { id: 'wave', label: 'Wave', icon: '👋' },
+  { id: 'dance', label: 'Dance', icon: '💃' },
+  { id: 'salute', label: 'Salute', icon: '🫡' },
+  { id: 'lol', label: 'LOL', icon: '😂' },
+  { id: 'gg', label: 'GG', icon: '👍' },
+  { id: 'ez', label: 'Too easy', icon: '😎' },
+  { id: 'facepalm', label: 'Facepalm', icon: '🤦' },
+  { id: 'fire', label: 'On fire', icon: '🔥' },
 ];
 
 export const BOT_NAMES = [

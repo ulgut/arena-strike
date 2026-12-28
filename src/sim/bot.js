@@ -88,6 +88,12 @@ class BotBrain {
       else { this.path = null; this.goalKind = 'fight'; }
       return;
     }
+    if (p.order && now < p.order.until) {
+      const o = p.order, f = o.follow && g.players.get(o.follow);
+      const tx = f && f.alive ? f.x : o.x, tz = f && f.alive ? f.z : o.z, ty = f && f.alive ? f.y : o.y;
+      if (Math.hypot(tx - p.x, tz - p.z) > 4) { this.setGoal(tx, ty, tz, 'order', 2); return; }
+      this.path = null; return;
+    }
     if (p.hp < p.maxHp * 0.6) {
       const hp = this.nearestPickup(pk => pk.kind === 'health', 45);
       if (hp) { this.setGoal(hp.x, hp.y, hp.z, 'health', 3); return; }

@@ -1,5 +1,6 @@
 // DOM heads-up display: per-viewport crosshair/health/ammo/powerups + shared score bar, killfeed, scoreboard.
-import { TEAMS, STREAK_REWARDS } from '../sim/constants.js';
+import { TEAMS, STREAK_REWARDS, COMMANDS, EMOTES } from '../sim/constants.js';
+import { KILL_NAMES, GREN_MAX } from '../sim/gadgets.js';
 import { WEAPONS } from '../sim/weapons.js';
 import { wid } from './render.js';
 
@@ -14,12 +15,17 @@ export class Hud {
       <div id="killfeed"></div>
       <div id="views"></div>
       <div id="scoreboard" class="hidden"></div>
-      <div id="netinfo"></div>`;
+      <div id="netinfo"></div>
+      <div id="nukebar" class="hidden"></div>
+      <div id="comms"></div>`;
     this.scorebar = root.querySelector('#scorebar');
     this.killfeed = root.querySelector('#killfeed');
     this.viewsEl = root.querySelector('#views');
     this.scoreboard = root.querySelector('#scoreboard');
     this.netinfo = root.querySelector('#netinfo');
+    this.nukebar = root.querySelector('#nukebar');
+    this.comms = root.querySelector('#comms');
+    this.pings = [];
     this.views = [];
     this.feed = [];
   }
@@ -50,14 +56,15 @@ export class Hud {
         <div class="center"></div>
         <div class="death hidden"></div>
         <div class="bottom-left"><div class="hpnum"></div><div class="bars"><div class="hpbar"><i></i></div><div class="shbar"><i></i></div></div></div>
-        <div class="bottom-right"><div class="wname"></div><div class="ammo"></div><div class="slots"></div></div>
+        <div class="wheel hidden"></div>
+        <div class="bottom-right"><div class="gadgets"></div><div class="wname"></div><div class="ammo"></div><div class="slots"></div></div>
         <div class="prot hidden">SPAWN PROTECTED</div>`;
       this.viewsEl.appendChild(el);
       const q = s => el.querySelector(s);
       return {
         pid, el, xhair: q('.xhair'), hitm: q('.hitm'), hp: q('.hpnum'), hpbar: q('.hpbar i'), shbar: q('.shbar i'), shwrap: q('.shbar'),
         wname: q('.wname'), ammo: q('.ammo'), slots: q('.slots'), powers: q('.powers'), streak: q('.streak'), center: q('.center'),
-        mm: q('.minimap'), mmT: 0,
+        mm: q('.minimap'), mmT: 0, gadgets: q('.gadgets'), wheel: q('.wheel'), wheelKey: null,
         death: q('.death'), vignette: q('.vignette'), scope: q('.scope'), dmgind: q('.dmgind'), prot: q('.prot'),
         hitT: 0, centerT: 0, vigT: 0, last: {},
       };
@@ -93,6 +100,25 @@ export class Hud {
       if (q.id === p.id || q.team !== p.team || !q.alive) continue;   // teammates only
       arrow(q.x, q.z, q.yaw, TEAMS[q.team].css, 9, '#000');
     }
+    // intel from recon drone / security cameras: enemies as red dots
+    const rv = state.revealedFor ? state.revealedFor(p.team) : null;
+    if (rv) for (const id of rv) {
+      const q = state.players.get(id); if (!q || !q.alive) continue;
+      x.beginPath(); x.arc((q.x + h) * k, (q.z + h) * k, 6, 0, 7); x.fillStyle = TEAMS[q.team].css; x.fill(); x.lineWidth = 2; x.strokeStyle = '#000'; x.stroke();
+    }
+    for (const e of state.ents || []) {
+      if (e[6] !== p.team) continue;
+      if (e[0] === 'c') { x.fillStyle = '#fff'; x.fillRect((e[2] + h) * k - 4, (e[4] + h) * k - 4, 8, 8); }
+      if (e[0] === 'd') { x.beginPath(); x.arc((e[2] + h) * k, (e[4] + h) * k, 5, 0, 7); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke(); }
+    }
+    const now = performance.now();
+    for (const pg of this.pings) {
+      if (pg.team !== p.team || now > pg.until) continue;
+      const ph = ((now / 600) % 1);
+      x.beginPath(); x.arc((pg.x + h) * k, (pg.z + h) * k, 6 + ph * 18, 0, 7); x.strokeStyle = `rgba(255,220,80,${1 - ph})`; x.lineWidth = 3; x.stroke();
+      x.font = '20px system-ui'; x.textAlign = 'center'; x.fillText(pg.icon, (pg.x + h) * k, (pg.z + h) * k - 10);
+    }
+    this.pings = this.pings.filter(pg => now < pg.until);
     if (p.alive) arrow(p.x, p.z, p.yaw, '#ffffff', 12, '#000');
   }
 
@@ -125,7 +151,7 @@ export class Hud {
     const k = ev.k && state.players.get(ev.k), vv = state.players.get(ev.v);
     if (!vv) return;
     const name = p => `<span style="color:${TEAMS[p.team].css}">${esc(p.name)}</span>`;
-    const wname = WEAPONS[ev.w] ? WEAPONS[ev.w].name : '';
+    const wname = KILL_NAMES[ev.w] || (WEAPONS[ev.w] ? WEAPONS[ev.w].name : '');
     const html = k && k !== vv ? `${name(k)} <span class="w">[${esc(wname)}${ev.h ? ' ◎' : ''}]</span> ${name(vv)}` : `${name(vv)} <span class="w">[fell]</span>`;
     const el = document.createElement('div'); el.className = 'kf'; el.innerHTML = html;
     this.killfeed.prepend(el);
@@ -186,6 +212,9 @@ export class Hud {
         set(v, 'death', v.death, `<div class="big">ELIMINATED</div>${killer ? `<div>by <span style="color:${TEAMS[killer.team].css}">${esc(killer.name)}</span></div>` : ''}<div class="rs">${state.over ? '' : 'Respawning in ' + t.toFixed(1)}</div>`);
         v.death.classList.remove('hidden');
       } else v.death.classList.add('hidden');
+      const gr = p.gren ?? 0, camLeft = Math.max(0, (p.camCd || 0) - state.time), grenLeft = p.grenRegen ? Math.max(0, p.grenRegen - state.time) : 0;
+      set(v, 'gadgets', v.gadgets, `<span title="Frag grenade">💣 ${'●'.repeat(gr)}${'○'.repeat(Math.max(0, GREN_MAX - gr))}${gr < GREN_MAX && grenLeft ? ` <small>${Math.ceil(grenLeft)}s</small>` : ''} <kbd>G</kbd></span>
+        <span title="Security camera">📷 ${camLeft > 0 ? `<small>${Math.ceil(camLeft)}s</small>` : 'ready'} <kbd>V</kbd></span>${p.dual ? '<span class="dualtag">DUAL WIELD</span>' : ''}`);
       v.mmT -= dt;
       if (v.mmT <= 0) { v.mmT = 1 / 20; this.drawMinimap(v, p, state); }
       // timers
@@ -195,6 +224,43 @@ export class Hud {
       v.vignette.style.opacity = Math.min(1, v.vigT * 1.6 + low);
       if (v.centerT > 0) { v.centerT -= dt; if (v.centerT <= 0) v.center.style.opacity = 0; }
     }
+  }
+
+  updateGlobal(state) {
+    const n = state.nuke;
+    if (n && !n.done && n.at > state.time) {
+      this.nukebar.classList.remove('hidden');
+      this.nukebar.style.setProperty('--c', TEAMS[n.team].css);
+      this.nukebar.innerHTML = `☢ ${TEAMS[n.team].name.toUpperCase()} TEAM TACTICAL NUKE INCOMING <b>${Math.ceil(n.at - state.time)}</b>`;
+    } else this.nukebar.classList.add('hidden');
+  }
+
+  // radial wheel (commands / emotes) driven by the controller's wheel state
+  drawWheel(i, wheel) {
+    const v = this.views[i];
+    if (!v) return;
+    if (!wheel) { if (v.wheelKey) { v.wheel.classList.add('hidden'); v.wheelKey = null; } return; }
+    const items = wheel.kind === 'cmd' ? COMMANDS : EMOTES;
+    const key = wheel.kind + ':' + wheel.sel;
+    if (key === v.wheelKey) return;
+    v.wheelKey = key;
+    v.wheel.classList.remove('hidden');
+    v.wheel.innerHTML = `<div class="wtitle">${wheel.kind === 'cmd' ? 'TEAM COMMANDS' : 'EMOTES'}<small>move mouse · release</small></div>` + items.map((it, k) => {
+      const a = k * Math.PI / 4;
+      return `<div class="witem ${k === wheel.sel ? 'on' : ''}" style="left:${50 + Math.sin(a) * 38}%;top:${50 - Math.cos(a) * 38}%"><span>${it.icon}</span>${esc(it.label)}<i>${k + 1}</i></div>`;
+    }).join('');
+  }
+
+  addComms(state, ev) {
+    const p = state.players.get(ev.id);
+    const def = COMMANDS.find(c => c.id === ev.c);
+    if (!p || !def) return;
+    const el = document.createElement('div'); el.className = 'cm';
+    el.innerHTML = `<span style="color:${TEAMS[p.team].css}">${esc(p.name)}</span>: ${def.icon} ${esc(def.label)}`;
+    this.comms.prepend(el);
+    while (this.comms.children.length > 5) this.comms.lastChild.remove();
+    setTimeout(() => el.classList.add('fade'), 6000); setTimeout(() => el.remove(), 7000);
+    this.pings.push({ x: ev.x, z: ev.z, team: ev.team, icon: def.icon, until: performance.now() + 6000 });
   }
 
   showScoreboard(state, show, title = '') {
