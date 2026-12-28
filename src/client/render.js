@@ -228,12 +228,13 @@ export class Renderer {
     // insertion stunts: wrecked cars in each tank lane (get flattened), a jump ramp in each boat canal
     this.crushables = [];
     const wreckMat = new THREE.MeshStandardMaterial({ color: 0x5b3a2a, roughness: 0.9 }), glassMat = new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.3 });
-    for (const t of map.tunnels || []) for (const d of [16, 26]) {
+    for (const t of map.tunnels || []) for (const f of [0.5, 0.85]) {
       const car = new THREE.Group();
       const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 4), wreckMat); body.position.y = 0.6; car.add(body);
       const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 2), glassMat); cab.position.set(0, 1.3, 0.2); car.add(cab);
       for (const m of [body, cab]) { m.castShadow = true; m.receiveShadow = true; }
-      const x = t.mouth[0] + t.dir[0] * d, z = t.mouth[1] + t.dir[1] * d;
+      // on the actual drive-in segment (mouth -> inside point), so the tank goes right over them
+      const x = t.mouth[0] + (t.inside[0] - t.mouth[0]) * f, z = t.mouth[1] + (t.inside[1] - t.mouth[1]) * f;
       car.position.set(x, map.floorY >= 0 ? 0 : 0, z); car.rotation.y = Math.random() * 3;
       scene.add(car); this.crushables.push({ obj: car, x, z, crushedAt: -1 });
     }
