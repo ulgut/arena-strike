@@ -20,26 +20,29 @@ export class Victory {
     this.r.forceDead = new Set([...state.players.values()].filter(p => p.team !== myTeam).map(p => p.id));
     this.r.keepCorpses = true;
     // landing zones: an open, flat spot near the player for the main heli, four more around it
+    // a landing zone must be flat and clear for the whole rotor disc (~9 m) up to ~8 m high
     const open = (x, z) => {
       const y = world.groundBelow(x, 60, z);
-      if (Math.abs(x) > world.half - 10 || Math.abs(z) > world.half - 10) return null;
-      for (const [dx, dz] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, -3], [3, -3], [-3, 3]])
-        if (Math.abs(world.groundBelow(x + dx, 60, z + dz) - y) > 0.6 || world.collide(x + dx, y + 0.2, z + dz, 1.2, 4)) return null;
+      if (Math.abs(x) > world.half - 14 || Math.abs(z) > world.half - 14) return null;
+      for (const r of [0, 3, 6, 9]) for (let a = 0; a < 8; a++) {
+        const px = x + Math.cos(a * Math.PI / 4) * r, pz = z + Math.sin(a * Math.PI / 4) * r;
+        if (Math.abs(world.groundBelow(px, 60, pz) - y) > 0.6 || world.collide(px, y + 0.3, pz, 1.5, 8)) return null;
+      }
       return y;
     };
     const find = (cx, cz, minR, maxR, avoid) => {
       for (let i = 0; i < 400; i++) {
         const r = minR + (maxR - minR) * (i / 400), a = i * 2.39996;
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-        if (avoid.some(p => Math.hypot(p.x - x, p.z - z) < 13)) continue;
+        if (avoid.some(p => Math.hypot(p.x - x, p.z - z) < 20)) continue;
         const y = open(x, z);
         if (y !== null) return { x, y, z };
       }
       return { x: cx + minR, y: world.groundBelow(cx + minR, 60, cz), z: cz };
     };
     const lzs = [];
-    lzs.push(find(me.x, me.z, 9, 40, []));
-    for (let k = 0; k < 4; k++) lzs.push(find(lzs[0].x, lzs[0].z, 15, 60, lzs));
+    lzs.push(find(me.x, me.z, 8, 70, []));
+    for (let k = 0; k < 4; k++) lzs.push(find(lzs[0].x, lzs[0].z, 20, 90, lzs));
     // sunset direction (flight path out), helis arrive from the opposite side
     const sd = state.map.theme.sunDir; const sl = Math.hypot(sd[0], sd[2]) || 1;
     this.sun = { x: sd[0] / sl, z: sd[2] / sl };
@@ -95,7 +98,7 @@ export class Victory {
         u.ramp.rotation.x += (-Math.PI / 2 - u.ramp.rotation.x) * Math.min(1, dt * 2);
       }
     }
-    if (t > 7.5) this.setBanner('<div class="vic-title">VICTORY</div><div class="vic-sub">Get to the chopper!</div>');
+    if (t > 7.5 && !this.chopperMsg) { this.chopperMsg = true; this.setBanner('<div class="vic-title">VICTORY</div><div class="vic-sub">Get to the chopper!</div>'); }
 
     // camera: look around (player's own eyes) -> inside the main heli -> ground shot of the squad flying off
     const main = this.helis[0].m;

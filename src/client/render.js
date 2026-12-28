@@ -726,13 +726,18 @@ export class Renderer {
         if (kind === 'd') sfx('drone', this.audioAt(x, z, state));
       }
       m.tx = x; m.ty = y; m.tz = z; m.tyaw = yaw;
-      const o = m.obj, k = Math.min(1, dt * (kind === 'j' ? 8 : 12));
-      o.position.x += (x - o.position.x) * k; o.position.y += (y - o.position.y) * k; o.position.z += (z - o.position.z) * k;
-      let dy = yaw - o.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); o.rotation.y += dy * k;
+      const o = m.obj;
+      const exact = state.entPose ? state.entPose(kind, id) : null;
+      if (exact) { o.position.set(exact.x, exact.y, exact.z); o.rotation.y = exact.yaw; }   // locally computed: no smoothing lag
+      else {
+        const k = Math.min(1, dt * (kind === 'j' ? 8 : 12));
+        o.position.x += (x - o.position.x) * k; o.position.y += (y - o.position.y) * k; o.position.z += (z - o.position.z) * k;
+        let dy = yaw - o.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); o.rotation.y += dy * k;
+      }
       const u = o.userData;
       if (kind === 'g') u.led.visible = Math.sin(t * 20) > 0;
       if (kind === 'c') u.led.visible = Math.sin(t * 6) > 0;
-      if (kind === 'd') { for (const r of u.rotors) r.rotation.y += dt * 40; o.position.y += Math.sin(t * 3) * 0.003; }
+      if (kind === 'd') { for (const r of u.rotors) r.rotation.y += dt * 40; }
       if (kind === 'j') { o.rotation.z = Math.sin(t * 1.5) * 0.08; }
       if ((kind === 'J' || kind === 'T' || kind === 'B') && u.turret) {
         let tdy = (e[7] || 0) - u.turret.rotation.y; tdy = Math.atan2(Math.sin(tdy), Math.cos(tdy)); u.turret.rotation.y += tdy * Math.min(1, dt * 5);

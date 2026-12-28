@@ -6,7 +6,7 @@ import { makePickups } from '../sim/game.js';
 import { movePlayer } from '../sim/movement.js';
 import { WEAPONS, defaultLoadout, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
 import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP, SPRINT_SPEED } from '../sim/constants.js';
-import { dropStep, DROP_CODE, DROP_NAME } from '../sim/drop.js';
+import { dropStep, DROP_CODE, DROP_NAME, heliPos } from '../sim/drop.js';
 import { P1Controller, HELP, insertionPref, latch } from '../client/input.js';
 import { measure, samplePath, driveStep, SPEC } from '../sim/vehicles.js';
 
@@ -49,6 +49,13 @@ export class ClientSession {
   get time() { return now() + this.offset; }
   isLocal(id) { return id === this.myId; }
   revealedFor() { return this.rv; }
+  // our own heli / insertion vehicle is computed locally from its flight path (no network jitter)
+  entPose(kind, id) {
+    const me = this.me, t = this.time;
+    if (kind === 'h' && me.heli && me.heli.id === id) { const s = heliPos(me.heli, t); return { x: s.x, y: s.y, z: s.z, yaw: me.heli.yaw, ramp: s.ramp }; }
+    if (kind !== 'h' && me.ride && me.ride.v === id && me.ride.phase === 'auto') { const s = samplePath(me.ride, t); return { x: s.x, y: s.y, z: s.z, yaw: s.yaw }; }
+    return null;
+  }
   setInsertion(k) { this.link.send({ t: 'ins', k }); }
 
   addPlayer(r) {

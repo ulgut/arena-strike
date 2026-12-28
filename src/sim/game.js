@@ -9,9 +9,9 @@ import { movePlayer } from './movement.js';
 import { NavGraph } from './nav.js';
 import { MAP_BY_ID } from './maps.js';
 import { botUpdate } from './bot.js';
-import { dropStep, makeHeli, DROP_NAME, HELI_ALT } from './drop.js';
+import { dropStep, makeHeli, DROP_NAME, HELI_ALT, heliPos } from './drop.js';
 import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode } from './gadgets.js';
-import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS, vehicleFire } from './vehicles.js';
+import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS, vehicleFire, samplePath } from './vehicles.js';
 
 const navCache = new Map();
 export function getNav(mapId, world) {
@@ -59,6 +59,13 @@ export class Game {
   // fraction of a tick elapsed since the last step (for render interpolation)
   get alpha() { return this.acc / TICK; }
   get ents() { return entities(this).concat(vehicleEnts(this)); }
+  // exact pose of a heli / vehicle at render time (matches the interpolated player positions => no drift)
+  entPose(kind, id) {
+    const t = this.time - TICK + this.alpha * TICK;
+    if (kind === 'h') { const h = Object.values(this.helis).find(x => x.id === id); if (h) { const s = heliPos(h, t); return { x: s.x, y: s.y, z: s.z, yaw: h.yaw, ramp: s.ramp }; } }
+    else { const v = this.vehicles.find(x => x.id === id); if (v && v.phase === 'auto') { const s = samplePath(v, t); return { x: s.x, y: s.y, z: s.z, yaw: s.yaw }; } }
+    return null;
+  }
   explodeAt(x, y, z, r, dmg, owner, wid) { explode(this, x, y, z, r, dmg, owner, wid); }
   setInsertion(id, k) { const p = this.players.get(id); if (p && INSERTIONS.some(i => i.id === k)) p.insertion = k; }
   inWater(p) { for (const w of this.map.water || []) if (p.x > w.minX && p.x < w.maxX && p.z > w.minZ && p.z < w.maxZ && p.y < w.y - 0.2) return true; return false; }
