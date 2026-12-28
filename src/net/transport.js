@@ -353,7 +353,7 @@ function diagnose(localSdp, remoteSdp, pc) {
   let why = `Couldn't open a direct connection (ICE ${pc.iceConnectionState}). You offered: ${mine.join(', ') || 'no addresses'}; other side offered: ${[...remoteTypes].join(', ') || 'none'}.`;
   if (!s.stun) why += ' STUN is OFF — only same-Wi-Fi play can work. Turn it on in Controls → Network.';
   else if (!c.srflx && !c.srflx6) why += ' Your network blocked STUN (no public address found) — try a different network.';
-  else why += ' Tips: make sure the reply was opened in the tab that created the invite; on the same Wi-Fi enter your computer’s local IP in the 🏠 box (one player is enough), make NEW links, and check "client/AP isolation" is off; some strict networks (school/office Wi-Fi, hotspots) block direct connections.';
+  else why += ' Same Wi-Fi on a Mac? macOS blocks browsers from talking to other devices on your network unless allowed: System Settings → Privacy & Security → Local Network → turn on your browser (on BOTH computers), then fully quit (Cmd+Q) and reopen it. Also allow “Local network access” in the site settings (icon left of the address bar). Other tips: make sure the reply was opened in the tab that created the invite; on the same Wi-Fi enter your computer’s local IP in the 🏠 box (one player is enough), make NEW links, and check "client/AP isolation" is off; some strict networks (school/office Wi-Fi, hotspots) block direct connections.';
   return why;
 }
 
