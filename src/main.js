@@ -4,7 +4,7 @@ import { Input, P1Controller, HELP, latch, insertionPref } from './client/input.
 import { INSERTIONS } from './sim/vehicles.js';
 import { TouchControls, hasTouch, setupOrientation, goFullscreenLandscape } from './client/touch.js';
 import { Hud, scoreboardHTML } from './client/hud.js';
-import { initAudio, sfx, setVolume } from './client/audio.js';
+import { initAudio, sfx, setVolume, audioDebug } from './client/audio.js';
 import { recordMatch, boardRows, clearBoard } from './client/leaderboard.js';
 import { Game } from './sim/game.js';
 import { MAPS, MAP_BY_ID } from './sim/maps.js';
@@ -425,6 +425,7 @@ function renderBoard() {
 
 window.__fps = { // debug/testing hooks (used by the e2e + performance tests)
   get session() { return session; },
+  audio: () => audioDebug(),
   get renderer() { return renderer; },
   // Run N full frames (sim + scene update + HUD + render) back-to-back and wait for the GPU.
   async bench(frames = 120) {

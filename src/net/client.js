@@ -122,7 +122,7 @@ export class ClientSession {
         case 'spawn':
           if (e.id === this.myId) {
             Object.assign(me, { x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, yaw: e.yaw, pitch: 0, alive: true, onGround: true, crouch: false,
-              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: e.heli ? 'heli' : null, heli: e.heli || null, dropT: this.time, gren: 2, camCd: 0,
+              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: e.heli ? 'heli' : null, heli: e.heli || null, jumpDelay: e.jd || 0, seatOff: e.so || 0, dropT: this.time, gren: 2, camCd: 0,
               ride: e.ride ? { ...e.ride, cum: measure(e.ride.path), armor: 1 } : null });
           } else {
             const p = this.players.get(e.id);
@@ -192,7 +192,8 @@ export class ClientSession {
         if (me.chuteEv) { me.chuteEv = false; this.app.handleEvents([{ type: 'chute', id: me.id }], this, this); }
       } else if (me.ride && me.ride.phase === 'drive' && me.vehicle) {
         canShoot = false;
-        driveStep(this.world, this.map, me.vehicle, inp, dt);
+        const others = this.ents.filter(e => (e[0] === 'J' || e[0] === 'T' || e[0] === 'B') && Math.hypot(e[2] - me.vehicle.x, e[4] - me.vehicle.z) > 1).map(e => ({ x: e[2], z: e[4], r: e[0] === 'T' ? 2.1 : 1.5 }));
+        driveStep(this.world, this.map, me.vehicle, inp, dt, others);
         me.x = me.vehicle.x; me.y = me.vehicle.y + SPEC[me.vehicle.kind].seat; me.z = me.vehicle.z; me.vx = me.vz = 0; me.onGround = true;
         if (inp.fire && t >= (this.vfT || 0)) { this.vfT = t + (me.vehicle.kind === 'tank' ? 1.6 : 0.1); this.link.send({ t: 'vf', d: forwardFrom(me.yaw, me.pitch).map(v => +v.toFixed(4)) }); }
         if (inp.bail) this.link.send({ t: 'bail' });

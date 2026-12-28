@@ -63,7 +63,23 @@ function builder(size, floorY = 0) {
     B(-half, -half + 1, -half + 1, half - 1, floorY, h, mat, tint);
     B(half - 1, -half + 1, half, half - 1, floorY, h, mat, tint);
   };
-  return { boxes, B, S, Q, ground, walls, half };
+  // Cut an opening out of every (non-ground) box overlapping [x0,x1]x[z0,z1] below yMax (tunnels, canal arches).
+  const carve = (x0, z0, x1, z1, yMax) => {
+    const out = [];
+    for (const b of boxes) {
+      if (b.ground || b.maxX <= x0 || b.minX >= x1 || b.maxZ <= z0 || b.minZ >= z1 || b.minY >= yMax) { out.push(b); continue; }
+      const parts = [];
+      if (b.minX < x0) parts.push({ ...b, maxX: x0 });
+      if (b.maxX > x1) parts.push({ ...b, minX: x1 });
+      const ix0 = Math.max(b.minX, x0), ix1 = Math.min(b.maxX, x1);
+      if (b.minZ < z0) parts.push({ ...b, minX: ix0, maxX: ix1, maxZ: z0 });
+      if (b.maxZ > z1) parts.push({ ...b, minX: ix0, maxX: ix1, minZ: z1 });
+      if (b.maxY > yMax) parts.push({ ...b, minX: ix0, maxX: ix1, minZ: Math.max(b.minZ, z0), maxZ: Math.min(b.maxZ, z1), minY: yMax });
+      out.push(...parts);
+    }
+    boxes.length = 0; boxes.push(...out);
+  };
+  return { boxes, B, S, Q, ground, walls, half, carve };
 }
 
 function cornerSpawns(half, inset = 10) {
@@ -89,9 +105,16 @@ function foundry() {
   const size = 140;
   const m = builder(size, -4);
   const { B, S, Q, half } = m;
-  const pits = [[-20, -48, 20, -34], [-20, 34, 20, 48], [-48, -6, -34, 6], [34, -6, 48, 6]];
+  const pits = [[-20, -48, 20, -34], [-20, 34, 20, 48], [-70, -6, -34, 6], [34, -6, 70, 6]];
   m.ground(pits, 'concrete');
   m.walls(12, 'concrete', 0x9aa0a6);
+  // canal arches through the outer walls + the channel outside the arena (boats come in from out there)
+  for (const sx of [-1, 1]) {
+    m.carve(sx > 0 ? 68 : -70, -6, sx > 0 ? 70 : -68, 6, 2.5);
+    B(sx * 70, -7, sx * 110, -6, -4, 0.2, 'concrete', 0x8a8f96, { outside: 1 });
+    B(sx * 70, 6, sx * 110, 7, -4, 0.2, 'concrete', 0x8a8f96, { outside: 1 });
+    B(sx * 70, -7, sx * 84, 7, 2.5, 3.4, 'concrete', 0x7a7f86, { outside: 1 });
+  }
 
   // pits: stairs down at both ends + crates for cover
   for (const sz of [-1, 1]) {
@@ -172,6 +195,9 @@ function foundry() {
     water: [
       { minX: -20, maxX: 20, minZ: 34, maxZ: 48, y: -3.2, routes: [[[-11, 36.5], [14, 36.5]]] },
       { minX: -20, maxX: 20, minZ: -48, maxZ: -34, y: -3.2, routes: [[[-11, -36.5], [14, -36.5]]] },
+      // canals from outside the arena, through the wall arches, into the side pits near the middle
+      { minX: 34, maxX: 110, minZ: -6, maxZ: 6, y: -3.2, routes: [[[104, -3.2], [40.5, -3.2]]], entry: true },
+      { minX: -110, maxX: -34, minZ: -6, maxZ: 6, y: -3.2, routes: [[[-104, 3.2], [-40.5, 3.2]]], entry: true },
     ],
     pickups: [
       { kind: 'weapon', w: 'sniper', x: 0, z: 4 , y: 9 },
@@ -291,11 +317,16 @@ function neon() {
   const size = 140;
   const m = builder(size, -4);
   const { B, S, Q, half } = m;
-  m.ground([[-50, -3, 50, 3]], 'asphalt');
+  m.ground([[-70, -3, 70, 3], [-50, 3, -46, 11], [46, -11, 50, -3]], 'asphalt');
   m.walls(14, 'brick', 0x9a8a92);
-  // subway trench: stairs at the ends, tunnel roof over the middle
-  S(-50, -3, -42, 3, '-x', -4, 0, 'concrete');
-  S(42, -3, 50, 3, '+x', -4, 0, 'concrete');
+  // subway canal: runs out under both outer walls (boats come in from outside); side stairs in notches
+  for (const sx of [-1, 1]) {
+    m.carve(sx > 0 ? 68 : -70, -3, sx > 0 ? 70 : -68, 3, -0.4);
+    B(sx * 70, -4, sx * 110, -3, -4, 0.2, 'concrete', 0x55585e, { outside: 1 });
+    B(sx * 70, 3, sx * 110, 4, -4, 0.2, 'concrete', 0x55585e, { outside: 1 });
+  }
+  S(-50, 3, -46, 11, '+z', -4, 0, 'concrete');
+  S(46, -11, 50, -3, '-z', -4, 0, 'concrete');
   B(-20, -3, 20, 3, -0.4, 0, 'concrete', 0x55585e);
   B(-30, -3, -29, -2, -4, -2.5, 'crate'); B(28, 1.5, 29.5, 3, -4, -2.5, 'crate');
   B(10, -2.6, 11, -1.6, -4, -2.2, 'metal', 0x335577);
@@ -352,7 +383,7 @@ function neon() {
   return {
     id: 'neon', name: 'Neon District', desc: 'Night city: rooftops, sky bridges and a flooded subway tunnel under the main street.',
     size, floorY: -4, boxes: m.boxes, spawns: cornerSpawns(half),
-    water: [{ minX: -50, maxX: 50, minZ: -3, maxZ: 3, y: -3.3, routes: [[[-40, 0.4], [-6, 0.4]], [[40, 0], [13, 0]]] }],
+    water: [{ minX: -110, maxX: 110, minZ: -3, maxZ: 3, y: -3.3, routes: [[[-104, 0.4], [-8, 0.4]], [[104, 0], [13, 0]]], entry: true }],
     pickups: [
       { kind: 'weapon', w: 'shotgun', x: 0, z: 0, y: -4 },
       { kind: 'weapon', w: 'sniper', x: 29, z: 0, y: 8 }, { kind: 'weapon', w: 'sniper', x: -29, z: 0, y: 8 },
@@ -413,10 +444,73 @@ function scaleMap(m, k = MAP_SCALE) {
   m.boxes = m.boxes.map(b => ({ ...b, minX: sx(b.minX), maxX: sx(b.maxX), minZ: sx(b.minZ), maxZ: sx(b.maxZ) }));
   m.spawns = m.spawns.map(zone => zone.map(s => ({ ...s, x: sx(s.x), z: sx(s.z) })));
   m.pickups = m.pickups.map(p => ({ ...p, x: sx(p.x), z: sx(p.z) }));
+  if (m.tunnels) m.tunnels = m.tunnels.map(t => ({ ...t, start: t.start.map(sx), mouth: t.mouth.map(sx), inside: t.inside.map(sx), clear: t.clear * k }));
   if (m.decor) m.decor = m.decor.map(d => ({ ...d, x: sx(d.x), z: sx(d.z), s: k }));
   if (m.water) m.water = m.water.map(w => ({ ...w, minX: sx(w.minX), maxX: sx(w.maxX), minZ: sx(w.minZ), maxZ: sx(w.maxZ), routes: w.routes.map(r => r.map(([x, z]) => [sx(x), sx(z)])) }));
   m.theme = { ...m.theme, fogNear: m.theme.fogNear * k, fogFar: m.theme.fogFar * k };
   return m;
+}
+
+function addTunnels(m) {
+  const half = m.size / 2;
+  const solid = m.boxes.filter(b => !b.ground && !b.outside && b.maxY > 0.05 && b.minY < 2.5);
+  const hasGround = (x, z) => m.floorY >= 0 || m.boxes.some(b => b.ground && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ);
+  const blocked = (x, z, r) => !hasGround(x, z) || solid.some(b => x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ);
+  m.tunnels = [];
+  const corners = [[-1, -1], [1, 1], [1, -1], [-1, 1]];    // zone order: NW, SE, NE, SW
+  for (const [sx, sz] of corners) {
+    let best = null;
+    for (const axis of ['x', 'z']) for (let t = 14; t <= half - 10; t += 2) {
+      // opening on the x-wall (x = sx*half) at z = sz*t, or on the z-wall at x = sx*t
+      const ox = axis === 'x' ? sx * (half - 1) : sx * t, oz = axis === 'x' ? sz * t : sz * (half - 1);
+      const inX = axis === 'x' ? -sx : 0, inZ = axis === 'x' ? 0 : -sz;          // inward wall normal
+      const sx0 = ox + inX * 4.5, sz0 = oz + inZ * 4.5;                           // just inside
+      const len = Math.hypot(sx0, sz0), dx = -sx0 / len, dz = -sz0 / len;          // straight lane to the middle
+      if (blocked(sx0, sz0, 2.4)) continue;
+      let clear = 0;
+      for (let s = 0; s < len - 6; s += 1.5) { if (blocked(sx0 + dx * s, sz0 + dz * s, 1.8)) break; clear = s; }
+      const score = clear - Math.abs(t - half * 0.55) * 0.15;
+      if (!best || score > best.score) best = { score, clear, axis, ox, oz, inX, inZ, dx, dz, sx0, sz0 };
+    }
+    const tb = best;
+    // cut the opening (6 wide, 4.5 tall) and build the approach road + roofed tunnel outside the wall
+    const w = 3, H = 4.5, L = 40;
+    if (tb.axis === 'x') {
+      const x0 = sx > 0 ? half - 1.5 : -half, x1 = sx > 0 ? half : -half + 1.5;
+      carveBoxes(m, x0, tb.oz - w, x1, tb.oz + w, H);
+      const xo = sx * half, xf = sx * (half + L);
+      m.boxes.push({ minX: Math.min(xo, xf), maxX: Math.max(xo, xf), minZ: tb.oz - w - 0.8, maxZ: tb.oz - w, minY: 0, maxY: H, mat: 'concrete', tint: 0x8a8f96, outside: 1 });
+      m.boxes.push({ minX: Math.min(xo, xf), maxX: Math.max(xo, xf), minZ: tb.oz + w, maxZ: tb.oz + w + 0.8, minY: 0, maxY: H, mat: 'concrete', tint: 0x8a8f96, outside: 1 });
+      m.boxes.push({ minX: Math.min(xo, sx * (half + 16)), maxX: Math.max(xo, sx * (half + 16)), minZ: tb.oz - w - 0.8, maxZ: tb.oz + w + 0.8, minY: H, maxY: H + 0.8, mat: 'concrete', tint: 0x6d7278, outside: 1 });
+    } else {
+      const z0 = sz > 0 ? half - 1.5 : -half, z1 = sz > 0 ? half : -half + 1.5;
+      carveBoxes(m, tb.ox - w, z0, tb.ox + w, z1, H);
+      const zo = sz * half, zf = sz * (half + L);
+      m.boxes.push({ minZ: Math.min(zo, zf), maxZ: Math.max(zo, zf), minX: tb.ox - w - 0.8, maxX: tb.ox - w, minY: 0, maxY: H, mat: 'concrete', tint: 0x8a8f96, outside: 1 });
+      m.boxes.push({ minZ: Math.min(zo, zf), maxZ: Math.max(zo, zf), minX: tb.ox + w, maxX: tb.ox + w + 0.8, minY: 0, maxY: H, mat: 'concrete', tint: 0x8a8f96, outside: 1 });
+      m.boxes.push({ minZ: Math.min(zo, sz * (half + 16)), maxZ: Math.max(zo, sz * (half + 16)), minX: tb.ox - w - 0.8, maxX: tb.ox + w + 0.8, minY: H, maxY: H + 0.8, mat: 'concrete', tint: 0x6d7278, outside: 1 });
+    }
+    // route: far outside -> through the opening -> a short way inside (then the player drives the straight lane)
+    const outX = -tb.inX, outZ = -tb.inZ;
+    m.tunnels.push({
+      start: [tb.ox + outX * (L + 8), tb.oz + outZ * (L + 8)], mouth: [tb.ox, tb.oz], inside: [tb.sx0 + tb.dx * 10, tb.sz0 + tb.dz * 10],
+      dir: [tb.dx, tb.dz], clear: Math.round(tb.clear),
+    });
+  }
+  return m;
+}
+function carveBoxes(m, x0, z0, x1, z1, yMax) {
+  const out = [];
+  for (const b of m.boxes) {
+    if (b.ground || b.maxX <= x0 || b.minX >= x1 || b.maxZ <= z0 || b.minZ >= z1 || b.minY >= yMax) { out.push(b); continue; }
+    if (b.minX < x0) out.push({ ...b, maxX: x0 });
+    if (b.maxX > x1) out.push({ ...b, minX: x1 });
+    const ix0 = Math.max(b.minX, x0), ix1 = Math.min(b.maxX, x1);
+    if (b.minZ < z0) out.push({ ...b, minX: ix0, maxX: ix1, maxZ: z0 });
+    if (b.maxZ > z1) out.push({ ...b, minX: ix0, maxX: ix1, minZ: z1 });
+    if (b.maxY > yMax) out.push({ ...b, minX: ix0, maxX: ix1, minZ: Math.max(b.minZ, z0), maxZ: Math.min(b.maxZ, z1), minY: yMax });
+  }
+  m.boxes = out;
 }
 
 function addPickups(m) {
@@ -436,5 +530,5 @@ function addPickups(m) {
   return m;
 }
 
-export const MAPS = [foundry(), canyon(), neon()].map(m => scaleMap(addPickups(addDecor(m))));
+export const MAPS = [foundry(), canyon(), neon()].map(m => scaleMap(addPickups(addTunnels(addDecor(m)))));
 export const MAP_BY_ID = Object.fromEntries(MAPS.map(m => [m.id, m]));

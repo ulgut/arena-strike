@@ -252,9 +252,12 @@ export function stepGadgets(g, dt) {
 export function entities(g) {
   const r = v => Math.round(v * 100) / 100;
   const out = [];
+  const seenH = new Set();
   for (const [pid, h] of Object.entries(g.helis || {})) {
     const t = g.time;
     if (t > h.dropAt + 9) { delete g.helis[pid]; continue; }
+    if (seenH.has(h.id)) continue;   // shared squad helicopter
+    seenH.add(h.id);
     const s = heliPos(h, t);
     out.push(['h', h.id, r(s.x), r(s.y), r(s.z), r(h.yaw), h.team, s.ramp]);
   }

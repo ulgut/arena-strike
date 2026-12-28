@@ -46,7 +46,7 @@ class BotBrain {
     const ex = p.x, ey = p.y + EYE_H, ez = p.z;
     let best = null, bestD = 1e9, curVisible = false;
     for (const q of g.players.values()) {
-      if (!q.alive || q.team === p.team) continue;
+      if (!q.alive || q.team === p.team || q.ride || q.drop === 'heli') continue;   // invulnerable insertions aren't worth shooting
       const d = Math.hypot(q.x - ex, q.z - ez, (q.y - p.y) * 0.5);
       if (d > 110) continue;
       const vis = g.world.los(ex, ey, ez, q.x, q.y + 1.2, q.z) || g.world.los(ex, ey, ez, q.x, q.y + 1.65, q.z);

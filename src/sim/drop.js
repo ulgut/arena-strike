@@ -25,11 +25,11 @@ export function heliPos(h, t) {
   };
 }
 
-export function makeHeli(id, team, ex, ez, groundY, baseX, baseZ, now) {
+export function makeHeli(id, team, ex, ez, groundY, baseX, baseZ, now, altExtra = 0) {
   // fly in from the base side toward the drop point
   let yaw = Math.atan2(-(ex - baseX), -(ez - baseZ));
   if (!isFinite(yaw)) yaw = 0;
-  return { id, team, ex, ez, y: groundY + HELI_ALT, yaw, t0: now, dropAt: now + HELI_RIDE };
+  return { id, team, ex, ez, y: groundY + HELI_ALT + altExtra, yaw, t0: now, dropAt: now + HELI_RIDE };
 }
 
 /**
@@ -40,10 +40,11 @@ export function dropStep(world, p, inp, now, dt, heli, speedMul = 1) {
   if (p.drop === 'heli') {
     if (!heli) { p.drop = 'free'; p.dropT = now; return false; }
     const s = heliPos(heli, now);
-    p.x = s.x + s.fx * 0.5; p.z = s.z + s.fz * 0.5; p.y = s.y - 1.25;
+    const so = p.seatOff || 0;   // squad seats: alternate sides of the cabin
+    p.x = s.x + s.fx * 0.5 - s.fz * so; p.z = s.z + s.fz * 0.5 + s.fx * so; p.y = s.y - 1.25;
     p.vx = s.vx; p.vz = s.vz; p.vy = 0; p.onGround = false;
     p.dropAt = heli.dropAt;
-    if (now >= heli.dropAt) {
+    if (now >= heli.dropAt + (p.jumpDelay || 0)) {
       // jump off the ramp: step to the ramp edge, hop out the back (you're facing the rear), keep a bit of momentum
       p.drop = 'exit'; p.dropT = now;
       p.x -= s.fx * 3.2; p.z -= s.fz * 3.2;

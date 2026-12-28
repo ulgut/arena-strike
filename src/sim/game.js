@@ -9,7 +9,7 @@ import { movePlayer } from './movement.js';
 import { NavGraph } from './nav.js';
 import { MAP_BY_ID } from './maps.js';
 import { botUpdate } from './bot.js';
-import { dropStep, makeHeli, DROP_NAME } from './drop.js';
+import { dropStep, makeHeli, DROP_NAME, HELI_ALT } from './drop.js';
 import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode } from './gadgets.js';
 import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS, vehicleFire } from './vehicles.js';
 
@@ -266,7 +266,7 @@ export class Game {
     if (this.time < target.protectUntil) return;
     if (attacker && attacker.team === target.team && attacker !== target) return;
     if (attacker && attacker.power.damage > this.time) amount *= 1.5;
-    if (target.ride) amount *= target.ride.armor;
+    if (target.ride) return;   // in a vehicle insertion: can't be hit until you jump out
     amount = Math.round(amount);
     let rest = amount;
     if (target.shield > 0) { const a = Math.min(target.shield, rest); target.shield -= a; rest -= a; }
@@ -399,7 +399,22 @@ export class Game {
       }
     }
     const dropping = wantsHeli;
-    if (dropping) this.helis[p.id] = makeHeli('h' + p.id + '_' + ((p.sq || 0) + 1), p.team, best.x, best.z, best.y, baseX, baseZ, this.time);
+    p.jumpDelay = 0; p.seatOff = 0;
+    if (dropping) {
+      // Squad drops: if your team's helicopter is still inbound, board it (up to 6 aboard, jumping ~0.35s apart).
+      // Otherwise a new one launches. Each team flies at its own altitude so helicopters never meet.
+      const inbound = Object.values(this.helis).find(h => h.team === p.team && this.time < h.dropAt - 0.6 && (h.riders || 1) < 6);
+      if (inbound) {
+        inbound.riders = (inbound.riders || 1) + 1;
+        p.jumpDelay = 0.35 * (inbound.riders - 1);
+        p.seatOff = ((inbound.riders - 1) % 2 ? 1 : -1) * 0.55;
+        this.helis[p.id] = inbound;
+        best = { ...best, x: inbound.ex, z: inbound.ez, y: inbound.y - HELI_ALT - p.team * 10 };
+      } else {
+        this.helis[p.id] = makeHeli('h' + p.id + '_' + ((p.sq || 0) + 1), p.team, best.x, best.z, best.y, baseX, baseZ, this.time, p.team * 10);
+        this.helis[p.id].riders = 1;
+      }
+    }
     Object.assign(p, {
       x: best.x, y: best.y, z: best.z, vx: 0, vy: 0, vz: 0, onGround: !dropping,
       drop: dropping ? 'heli' : null, dropT: this.time, landed: false, chuteAGL: p.isBot ? 20 + Math.random() * 35 : null,
@@ -416,8 +431,8 @@ export class Game {
     const v = p.ride && this.vehicles.find(x => x.id === p.ride.id);
     const hh = p.drop === 'heli' ? this.helis[p.id] : null;
     this.events.push({ type: 'spawn', id: p.id, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: p.yaw, sq: p.sq, pu: p.protectUntil, drop: p.drop ? 1 : 0,
-      heli: hh ? { ...hh } : null,
-      ride: v ? { v: v.id, kind: v.kind, path: v.path.map(q => q.map(n => +n.toFixed(2))), t0: v.t0, dur: v.dur, seat: v.spec.seat, until: p.ride.until } : null });
+      heli: hh ? { ...hh } : null, jd: p.jumpDelay, so: p.seatOff,
+      ride: v ? { v: v.id, kind: v.kind, path: v.path.map(q => q.map(n => +n.toFixed(2))), t0: v.t0, dur: v.dur, seat: v.spec.seat, until: p.ride.until, mouth: v.mouth } : null });
   }
 
   checkPickups(p) {

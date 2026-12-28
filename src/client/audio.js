@@ -5,6 +5,7 @@
 //   tail    – convolution reverb with a generated outdoor/yard impulse response (echo off buildings)
 //   mech    – action noise: bolt/slide clack, shotgun pump, shell casings tinkling
 // Distance adds low-pass filtering and more reverb (far gunfire sounds muffled and echoey).
+let meter = null, active = 0;
 let ctx = null, master = null, comp = null, reverb = null, reverbIn = null, noiseBuf = null, shaper = null;
 
 export function initAudio() {
@@ -15,6 +16,7 @@ export function initAudio() {
   master = ctx.createGain();
   master.gain.value = +(localStorage.getItem('fpsg1.vol') ?? 0.6);
   comp.connect(master); master.connect(ctx.destination);
+  meter = ctx.createAnalyser(); meter.fftSize = 2048; master.connect(meter);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -38,6 +40,14 @@ export function initAudio() {
   for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 3.5); }
   shaper.curve = curve;
 }
+// debug: output level + context state (used by tests to catch audio dying)
+export function audioDebug() {
+  if (!ctx) return { state: 'none' };
+  const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d);
+  let sum = 0, bad = 0; for (const x of d) { if (!Number.isFinite(x)) bad++; else sum += x * x; }
+  return { state: ctx.state, rms: Math.sqrt(sum / d.length), nonFinite: bad, active };
+}
+
 export function setVolume(v) { localStorage.setItem('fpsg1.vol', v); if (master) master.gain.value = v; }
 
 // output chain for one sound: [source] -> gain -> lowpass(distance) -> panner -> compressor (+ reverb send)
