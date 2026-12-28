@@ -5,7 +5,7 @@ import { INSERTIONS } from '../sim/vehicles.js';
 
 export function insertionPref() { const v = localStorage.getItem('fpsg1.ins'); return INSERTIONS.some(i => i.id === v) ? v : 'heli'; }
 
-export const HELP = 'WASD move · mouse/trackpad aim · click fire · right-click / E aim · Space jump · Shift/C crouch · R reload · Q switch · G grenade · V camera · hold T commands · hold B emotes · Tab scores';
+export const HELP = 'WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift/C crouch · R reload · Q switch · G grenade · V camera · hold T commands · hold B emotes · Tab scores';
 
 
 const GAME_KEYS = new Set(['KeyG', 'KeyV', 'KeyT', 'KeyB', 'KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
@@ -71,12 +71,14 @@ function padInput(gp, p, dt, inp) {
   return Math.abs(lx) > 0 || Math.abs(ly) > 0;
 }
 
-// Aim mode. 'trackpad': two-finger click starts aiming; while aiming ANY click fires (macOS reports a click
-// with a second finger resting on the pad as a right-click); E stops aiming. 'mouse': right-click toggles/holds.
+// Aim style (Controls screen):
+//   'hold'     – like most shooters: hold right-click (or E) to aim down sights, release to stop. Default.
+//   'toggle'   – right-click / E switches aiming on and off.
+//   'trackpad' – two-finger tap starts aiming; while aiming ANY click fires (macOS reports a click with a
+//                second finger resting on the pad as a right-click); E or two-finger tap again stops.
 export function aimMode() {
   const v = localStorage.getItem('fpsg1.aim');
-  if (v === 'mouse' || v === 'trackpad') return v;
-  return /Mac/i.test(navigator.platform || navigator.userAgent) ? 'trackpad' : 'mouse';
+  return v === 'toggle' || v === 'trackpad' ? v : 'hold';
 }
 
 // One-shot actions survive until a simulation tick consumes them (frames can run with zero ticks).
@@ -122,16 +124,14 @@ export class P1Controller {
 
     // ---- aim
     if (!this.wheel) {
-      if (I.tap('Mouse2')) {
-        if (mode === 'trackpad') { if (!this.ads) { this.ads = true; this.b2Aims = true; } }
-        else { this.b2Down = performance.now(); this.ads = !this.ads; }
+      const tapped2 = I.tap('Mouse2'), tappedE = I.tap('KeyE');
+      if (mode === 'hold') this.ads = I.mouse.b2 || I.k('KeyE');
+      else if (mode === 'toggle') { if (tapped2 || tappedE) this.ads = !this.ads; }
+      else {
+        if (tapped2) { if (!this.ads) { this.ads = true; this.b2Aims = true; } }
+        if (!I.mouse.b2) this.b2Aims = false;
+        if (tappedE) this.ads = !this.ads;
       }
-      if (!I.mouse.b2) {
-        if (mode === 'mouse' && this.b2 && performance.now() - this.b2Down > 300) this.ads = false;
-        this.b2Aims = false;
-      }
-      this.b2 = I.mouse.b2;
-      if (I.tap('KeyE')) this.ads = !this.ads;
     }
     if (ws?.id !== this.adsWeapon) { this.ads = false; this.adsWeapon = ws?.id; }
     if (!p.alive || (ws && ws.reloadUntil)) this.ads = false;

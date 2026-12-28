@@ -385,6 +385,7 @@ function setupMenu() {
   $('#sens').oninput = e => { input.sens = +e.target.value; localStorage.setItem('fpsg1.sens', input.sens); };
   $('#vol').value = localStorage.getItem('fpsg1.vol') ?? 0.5;
   $('#vol').oninput = e => setVolume(+e.target.value);
+  seg('#seg-aim', null, () => localStorage.getItem('fpsg1.aim') || 'hold', v => localStorage.setItem('fpsg1.aim', v));
   seg('#seg-gpu', null, () => window.__GPU, v => { localStorage.setItem('fpsg1.gpu', v); location.search = ''; });
 }
 

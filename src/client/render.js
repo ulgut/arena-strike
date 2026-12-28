@@ -409,7 +409,7 @@ export class Renderer {
     const def = WEAPONS[w];
     const aiming = p.alive && p.zoom;
     const targetF = aiming ? (def.zoom || def.ads || 1) : 1;
-    v.zoomF += (targetF - v.zoomF) * Math.min(1, dt * 14);
+    v.zoomF += (targetF - v.zoomF) * Math.min(1, dt * (targetF > v.zoomF ? 9 : 14));
     const fov = 75 / v.zoomF;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
 
@@ -432,8 +432,8 @@ export class Renderer {
       v.gun2.rotation.set(v.kick * 0.25, 0, 0);
     }
     // sniper scope hides the gun; other guns aim down sights
-    v.vmRoot.visible = p.alive && !(def.zoom && v.zoomF > 1.5);
-    v.ads = (v.ads || 0) + ((aiming && !def.zoom ? 1 : 0) - (v.ads || 0)) * Math.min(1, dt * 16);
+    v.vmRoot.visible = p.alive && !(def.zoom && v.zoomF > 2.2);
+    v.ads = (v.ads || 0) + ((aiming ? 1 : 0) - (v.ads || 0)) * Math.min(1, dt * 12);   // sniper: rifle comes up to the eye before the scope view
     const speed = Math.hypot(p.vx || 0, p.vz || 0);
     v.bobT += dt * (p.onGround ? speed * 1.3 : 0);
     const bob = Math.min(1, speed / 7) * (1 - v.ads * 0.8);

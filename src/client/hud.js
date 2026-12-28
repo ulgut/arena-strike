@@ -203,7 +203,10 @@ export class Hud {
       v.xhair.style.setProperty('--gap', gap.toFixed(1) + 'px');
       const zoomed = p.alive && p.zoom && def.zoom;
       v.xhair.style.display = !p.alive || p.zoom ? 'none' : '';
-      v.scope.style.display = zoomed ? 'block' : 'none';
+      v.scopeK = Math.max(0, Math.min(1, (v.scopeK || 0) + (zoomed ? dt * 7 : -dt * 12)));
+      const sk = Math.max(0, (v.scopeK - 0.45) / 0.55);
+      v.scope.style.display = sk > 0 ? 'block' : 'none';
+      v.scope.style.opacity = sk.toFixed(2);
       v.el.classList.toggle('crouched', !!(p.alive && p.crouch));
       const rk = p.alive && p.ride ? p.ride.kind : null;
       set(v, 'ridebar', v.ridebar, rk ? `${INSERTIONS.find(i => i.id === rk).icon} RIDING ${rk.toUpperCase()} · ${rk === 'tank' ? '60% armour · cannon' : '20% armour · mounted MG'} · shoot from the vehicle!` : '');
