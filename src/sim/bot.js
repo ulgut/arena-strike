@@ -192,7 +192,7 @@ class BotBrain {
       const onTarget = Math.abs(angDiff(wantYaw, p.yaw)) < Math.max(0.06, 1.2 / Math.max(dist, 1)) + Math.abs(this.errYaw);
       if (now - this.seenSince > lvl.reaction && onTarget && dist < def.range * 0.9) {
         input.fire = def.auto ? true : !p.fireHeld;
-        if (w.id === 'sniper' && dist > 12) input.zoom = true;
+        if (w.id === 'sniper' && dist > 12) { input.zoom = true; input.crouch = true; }
       }
       // switch to pistol if primary empty and enemy close
       if (w.mag === 0 && p.cur === 0 && dist < 15 && p.weapons[1]) input.swap = !p.swapHeld;

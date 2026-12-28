@@ -332,4 +332,5 @@ function renderBoard() {
     : '<p class="fine">No matches recorded yet. Finish a match to get on the board!</p>';
 }
 
+window.__fps = { get session() { return session; } }; // debug/testing hook
 boot();

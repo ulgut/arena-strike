@@ -1,11 +1,14 @@
 // Keyboard / mouse / gamepad input. Produces per-player input objects and applies look rotation.
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
+import { WEAPONS } from '../sim/weapons.js';
+
+const GAME_KEYS = new Set(['KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'ShiftRight', 'Slash', 'Period', 'Comma', 'Numpad0', 'NumpadEnter', 'ControlRight', 'Quote', 'Semicolon']);
 
 export class Input {
   constructor(canvas) {
     this.canvas = canvas;
     this.keys = new Set();
+    this.taps = new Set();   // keys pressed since last consumed (so very quick taps are never missed)
     this.mouse = { dx: 0, dy: 0, b0: false, b2: false, wheel: 0 };
     this.locked = false;
     this.sens = +(localStorage.getItem('fpsg1.sens') || 1);
@@ -13,6 +16,7 @@ export class Input {
     addEventListener('keydown', e => {
       if (!this.enabled) return;
       if (GAME_KEYS.has(e.code)) e.preventDefault();
+      if (!e.repeat) this.taps.add(e.code);
       this.keys.add(e.code);
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -21,7 +25,7 @@ export class Input {
       if (!this.enabled) return;
       if (!this.locked) { this.lock(); return; }
       if (e.button === 0) this.mouse.b0 = true;
-      if (e.button === 2) this.mouse.b2 = true;
+      if (e.button === 2) { this.mouse.b2 = true; this.taps.add('Mouse2'); }
     });
     addEventListener('mouseup', e => { if (e.button === 0) this.mouse.b0 = false; if (e.button === 2) this.mouse.b2 = false; });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -36,6 +40,7 @@ export class Input {
   lock() { try { const r = this.canvas.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => this.canvas.requestPointerLock()); } catch { this.canvas.requestPointerLock(); } }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
   k(code) { return this.keys.has(code); }
+  tap(code) { const t = this.taps.has(code); this.taps.delete(code); return t; }
   gamepads() { return navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []; }
 }
 
@@ -51,6 +56,7 @@ function padInput(gp, p, dt, inp) {
   inp.fire = inp.fire || b(7) || b(5);
   inp.zoom = inp.zoom || b(6);
   inp.jump = inp.jump || b(0);
+  inp.crouch = inp.crouch || b(1) || b(10);
   inp.reload = inp.reload || b(2);
   inp.swap = inp.swap || b(3) || b(4);
   return Math.abs(lx) > 0 || Math.abs(ly) > 0;
@@ -58,10 +64,23 @@ function padInput(gp, p, dt, inp) {
 
 /** Player 1: WASD + mouse (+ gamepad #2 if two pads). */
 export class P1Controller {
-  constructor(input, padIndex = -1) { this.in = input; this.padIndex = padIndex; this.label = 'P1'; }
+  constructor(input, padIndex = -1) { this.in = input; this.padIndex = padIndex; this.label = 'P1'; this.ads = false; this.crouchT = false; }
   poll(p, dt) {
     const I = this.in;
-    const zoomF = p.zoom ? 0.28 : 1;
+    // Aim: quick right-click / two-finger click / E toggles; holding right-click aims while held.
+    const b2 = I.mouse.b2;
+    if (I.tap('Mouse2')) { this.b2Down = performance.now(); this.ads = !this.ads; }
+    if (!b2 && this.b2 && performance.now() - this.b2Down > 300) this.ads = false;
+    if (I.tap('KeyE')) this.ads = !this.ads;
+    this.b2 = b2;
+    const ws = p.weapons && p.weapons[p.cur];
+    if (!p.alive || (ws && ws.reloadUntil) || ws?.id !== this.adsWeapon) { if (ws?.id !== this.adsWeapon) this.ads = false; this.adsWeapon = ws?.id; }
+    if (!p.alive || (ws && ws.reloadUntil)) this.ads = false;
+    // Crouch: hold Left Shift, or tap C to toggle.
+    if (I.tap('KeyC')) this.crouchT = !this.crouchT;
+    if (!p.alive) this.crouchT = false;
+    const def = ws ? WEAPONS[ws.id] : null;
+    const zoomF = p.zoom && def ? 1 / (def.zoom || def.ads || 1) : 1;
     const s = 0.0022 * I.sens * zoomF;
     p.yaw -= I.mouse.dx * s;
     p.pitch -= I.mouse.dy * s;
@@ -71,7 +90,8 @@ export class P1Controller {
       strafe: (I.k('KeyD') ? 1 : 0) - (I.k('KeyA') ? 1 : 0),
       jump: I.k('Space'),
       fire: I.mouse.b0 || I.k('KeyF'),
-      zoom: I.mouse.b2 || I.k('KeyE'),
+      zoom: this.ads,
+      crouch: this.crouchT || I.k('ShiftLeft'),
       reload: I.k('KeyR'),
       swap: I.k('KeyQ') || I.mouse.wheel !== 0,
     };
@@ -102,7 +122,8 @@ export class P2Controller {
     const inp = {
       fwd: (I.k('ArrowUp') ? 1 : 0) - (I.k('ArrowDown') ? 1 : 0),
       strafe: (I.k('Period') ? 1 : 0) - (I.k('Comma') ? 1 : 0),
-      jump: I.k('ShiftRight') || I.k('ControlRight'),
+      jump: I.k('ShiftRight'),
+      crouch: I.k('ControlRight') || I.k('AltRight'),
       fire: I.k('Enter') || I.k('NumpadEnter') || I.k('Numpad0'),
       zoom: false,
       reload: false,

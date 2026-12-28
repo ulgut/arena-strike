@@ -32,13 +32,20 @@ export class Hud {
       el.style.left = pids.length === 2 ? (i * 50) + '%' : '0';
       el.style.width = pids.length === 2 ? '50%' : '100%';
       el.innerHTML = `
-        <div class="vignette"></div><div class="scope"></div>
+        <div class="vignette"></div><div class="scope" style="--d:${pids.length === 2 ? 'min(86vh, 46vw)' : 'min(86vh, 92vw)'}"><div class="lens"><svg viewBox="-100 -100 200 200">
+          <defs><radialGradient id="lg${i}"><stop offset="0.7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.65"/></radialGradient></defs>
+          <circle r="100" fill="url(#lg${i})"/>
+          <g fill="#000"><rect x="-100" y="-1.3" width="80" height="2.6"/><rect x="20" y="-1.3" width="80" height="2.6"/><rect x="-1.3" y="20" width="2.6" height="80"/><rect x="-1.3" y="-100" width="2.6" height="80"/></g>
+          <g stroke="#000" stroke-width="0.35"><line x1="-20" y1="0" x2="20" y2="0"/><line x1="0" y1="-20" x2="0" y2="20"/></g>
+          <g fill="#000">${[-16, -12, -8, -4, 4, 8, 12, 16].map(d => `<circle cx="${d}" cy="0" r="0.7"/><circle cx="0" cy="${d}" r="0.7"/>`).join('')}</g>
+          <circle r="0.8" fill="#ff2a2a"/>
+          <circle r="99" fill="none" stroke="#111" stroke-width="3"/></svg></div></div>
         <div class="dmgind"></div>
         <div class="xhair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b></b></div>
         <div class="hitm">✕</div>
         <div class="tag">${esc(labels[i] || '')}</div>
         <canvas class="minimap" width="340" height="340"></canvas>
-        <div class="powers"></div>
+        <div class="powers"></div><div class="crouchind">CROUCHED</div>
         <div class="streak"></div>
         <div class="center"></div>
         <div class="death hidden"></div>
@@ -168,8 +175,9 @@ export class Hud {
       const gap = 4 + (def.spread * (moving ? 1.4 : 1) * (p.onGround === false ? 1.6 : 1)) * 260;
       v.xhair.style.setProperty('--gap', gap.toFixed(1) + 'px');
       const zoomed = p.alive && p.zoom && def.zoom;
-      v.xhair.style.display = zoomed || !p.alive ? 'none' : '';
+      v.xhair.style.display = !p.alive || p.zoom ? 'none' : '';
       v.scope.style.display = zoomed ? 'block' : 'none';
+      v.el.classList.toggle('crouched', !!(p.alive && p.crouch));
       v.prot.classList.toggle('hidden', !(p.alive && p.protectUntil > state.time));
       // death overlay
       if (!p.alive) {

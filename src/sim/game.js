@@ -1,6 +1,6 @@
 // Authoritative game simulation. Runs in the host's browser (or locally for solo/split-screen).
 import {
-  TICK, EYE_H, HEAD_Y, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
+  TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
   MAX_HP, DEFAULT_KILL_TARGET, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS,
 } from './constants.js';
 import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
@@ -119,7 +119,7 @@ export class Game {
       if (p.ctrl === 'local' || p.ctrl === 'bot') {
         const inp = p.input;
         const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1);
-        movePlayer(this.world, p, inp.fwd || 0, inp.strafe || 0, !!inp.jump, dt, speedMul);
+        movePlayer(this.world, p, inp.fwd || 0, inp.strafe || 0, !!inp.jump, dt, speedMul, !!inp.crouch);
         const w = p.weapons[p.cur];
         p.zoom = !!inp.zoom && now >= (p.swapUntil || 0) && !w.reloadUntil;
         if (!this.over) {
@@ -141,7 +141,7 @@ export class Game {
     }
   }
 
-  eye(p) { return [p.x, p.y + EYE_H, p.z]; }
+  eye(p) { return [p.x, p.y + (p.crouch ? CROUCH_EYE : EYE_H), p.z]; }
 
   posAt(p, t) {
     const h = p.hist;
@@ -192,17 +192,17 @@ export class Game {
     for (const q of this.players.values()) {
       if (!q.alive || q === p) continue;
       const pos = rewind > 0 ? this.posAt(q, tRewind) : [q.x, q.y, q.z];
-      targets.push({ q, pos });
+      targets.push({ q, pos, h: q.crouch ? CROUCH_H : PLAYER_H });
     }
     const dmgMap = new Map();
     const ends = [];
     for (const d of pellets) {
       const wr = this.world.raycast(ox, oy, oz, d[0], d[1], d[2], def.range);
       let best = wr.t, hitQ = null, head = false;
-      for (const { q, pos } of targets) {
+      for (const { q, pos, h } of targets) {
         const r = PLAYER_R + 0.05;
-        const t = rayAABB(ox, oy, oz, d[0], d[1], d[2], pos[0] - r, pos[1], pos[2] - r, pos[0] + r, pos[1] + PLAYER_H, pos[2] + r);
-        if (t >= 0 && t < best) { best = t; hitQ = q; head = (oy + d[1] * t) > pos[1] + HEAD_Y; }
+        const t = rayAABB(ox, oy, oz, d[0], d[1], d[2], pos[0] - r, pos[1], pos[2] - r, pos[0] + r, pos[1] + h, pos[2] + r);
+        if (t >= 0 && t < best) { best = t; hitQ = q; head = (oy + d[1] * t) > pos[1] + h - 0.38; }
       }
       const end = [ox + d[0] * best, oy + d[1] * best, oz + d[2] * best];
       ends.push([+end[0].toFixed(2), +end[1].toFixed(2), +end[2].toFixed(2), hitQ ? (hitQ.team === p.team ? 0 : 2) : (wr.hit ? 1 : 0)]);
@@ -294,7 +294,7 @@ export class Game {
       x: best.x, y: best.y, z: best.z, vx: 0, vy: 0, vz: 0, onGround: true,
       yaw: Math.atan2(best.x, best.z), pitch: 0,
       hp: p.maxHp, shield: 0, alive: true, protectUntil: this.time + SPAWN_PROTECT,
-      cur: 0, swapUntil: 0, lastHurt: -99, hist: [],
+      cur: 0, swapUntil: 0, lastHurt: -99, hist: [], crouch: false,
     });
     p.weapons = p.isBot ? botLoadout() : defaultLoadout();
     if (p.bot) p.bot.reset();
@@ -336,6 +336,7 @@ export class Game {
     p.x = s.x; p.y = s.y; p.z = s.z; p.vx = s.vx || 0; p.vz = s.vz || 0; p.vy = s.vy || 0;
     p.yaw = s.yaw; p.pitch = s.pitch; p.onGround = !!s.g;
     p.zoom = !!s.zm;
+    p.crouch = !!s.c;
     if (s.w && WEAPONS[s.w]) {
       if (p.weapons[p.cur].id !== s.w) {
         const idx = p.weapons.findIndex(w => w.id === s.w);

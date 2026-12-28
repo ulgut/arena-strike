@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { getTexture, radialSprite, textSprite } from './textures.js';
 import { makeSoldier, setSoldierGun, makeGun, makePickup } from './models.js';
-import { EYE_H, TEAMS } from '../sim/constants.js';
+import { EYE_H, CROUCH_EYE, TEAMS } from '../sim/constants.js';
 import { WEAPONS } from '../sim/weapons.js';
 import { sfx } from './audio.js';
 
@@ -255,15 +255,17 @@ export class Renderer {
         const air = p.onGround === false;
         a.air = (a.air || 0) + ((air ? 1 : 0) - (a.air || 0)) * Math.min(1, dt * 12);
         const swing = Math.sin(a.walk) * amp * (1 - a.air);
-        u.legs[0].rotation.x = swing - a.air * 0.6;
-        u.legs[1].rotation.x = -swing + a.air * 0.3;
+        a.cr = (a.cr || 0) + ((p.crouch ? 1 : 0) - (a.cr || 0)) * Math.min(1, dt * 12);
+        u.legs[0].rotation.x = swing * (1 - a.cr * 0.6) - a.air * 0.6 + a.cr * 1.0;
+        u.legs[1].rotation.x = -swing * (1 - a.cr * 0.6) + a.air * 0.3 + a.cr * 0.5;
+        u.hips.position.y = 0.92 - a.cr * 0.42;
         a.kick = Math.max(0, (a.kick || 0) - dt * 8);
         u.arms.rotation.x = p.pitch + a.kick * 0.12;
         u.arms.position.z = a.kick * 0.05;
         u.head.rotation.x = p.pitch * 0.5;
         u.torso.rotation.x = -Math.min(1, a.sp / 7) * 0.12 * (fwdV < -0.5 ? -1 : 1);
         u.torso.rotation.z = 0;
-        u.torso.position.y = 0.92 + Math.abs(Math.cos(a.walk)) * 0.045 * amp;
+        u.torso.position.y = 0.92 - a.cr * 0.42 + Math.abs(Math.cos(a.walk)) * 0.045 * amp;
         u.shield.visible = p.shield > 0;
         const pw = p.power || {};
         const powered = pw.damage > time ? 0xff3333 : pw.rapid > time ? 0xffd033 : pw.speed > time ? 0x33ddff : null;
@@ -323,9 +325,9 @@ export class Renderer {
     if (p.alive) {
       v.deathT = 0;
       const ip = interp(p, state.alpha ?? 1);
-      const eyeY = ip.y + EYE_H;
+      const eyeY = ip.y + (p.crouch ? CROUCH_EYE : EYE_H);
       if (v.camY == null || Math.abs(v.camY - eyeY) > 1.5) v.camY = eyeY;
-      v.camY += (eyeY - v.camY) * Math.min(1, dt * 18);
+      v.camY += (eyeY - v.camY) * Math.min(1, dt * 14);
       cam.position.set(ip.x, v.camY, ip.z);
       v.camKick *= Math.exp(-dt * 12);
       cam.rotation.set(p.pitch + v.camKick, p.yaw, 0);
@@ -390,7 +392,8 @@ export class Renderer {
       }
     }
     const ads = v.ads;
-    const bx = 0.19 * (1 - ads), by = -0.16 + 0.062 * ads, bz = -0.36 - 0.07 * ads;
+    const sightY = (u.sightY || 0.06) * 0.42;
+    const bx = 0.19 * (1 - ads), by = -0.16 * (1 - ads) - sightY * ads, bz = -0.36 - 0.03 * ads;
     v.vmRoot.position.set(
       bx + Math.sin(v.bobT) * 0.01 * bob + env * 0.03,
       by - Math.abs(Math.cos(v.bobT)) * 0.01 * bob - v.swapT * 0.6 - env * 0.05,
@@ -415,9 +418,17 @@ export class Renderer {
       view.kick = 1; view.camKick += def ? def.recoil : 0.02; view.flashT = 0.05;
       // start tracer slightly in front/right of the eye so it reads as coming from the gun
       const c = view.cam;
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion);
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(c.quaternion);
-      ox += fwd.x * 0.8 + right.x * 0.2; oy += fwd.y * 0.8 - 0.15; oz += fwd.z * 0.8 + right.z * 0.2;
+      if (view.gun && view.vmRoot.visible) {
+        const mz = view.gun.userData.muzzle; mz.updateWorldMatrix(true, false);
+        const m = new THREE.Vector3().setFromMatrixPosition(mz.matrixWorld); // camera space of vmCam
+        const f = Math.tan(THREE.MathUtils.degToRad(c.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(view.vmCam.fov / 2));
+        m.x *= f; m.y *= f;
+        c.updateMatrixWorld(); m.applyMatrix4(c.matrixWorld);
+        ox = m.x; oy = m.y; oz = m.z;
+      } else {
+        const fwd = new THREE.Vector3(0, -0.08, -1).applyQuaternion(c.quaternion);
+        ox = c.position.x + fwd.x * 0.6; oy = c.position.y + fwd.y * 0.6; oz = c.position.z + fwd.z * 0.6;
+      }
     } else if (shooter) {
       const a = this.avatars.get(ev.s);
       if (a && a.obj.userData.gun) {

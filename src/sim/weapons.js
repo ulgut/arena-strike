@@ -86,6 +86,7 @@ export function weaponTick(p, now, input, aimDir) {
       if (p.zoom) spread = def.zoomSpread || spread * 0.55;
       if (moving) spread *= def.zoomSpread ? 1.6 : 1.35;
       if (!p.onGround) spread *= 1.6;
+      else if (p.crouch) spread *= 0.7;
       const pellets = [];
       for (let i = 0; i < def.pellets; i++) pellets.push(spreadDir(aimDir, spread));
       result = { weapon: w.id, pellets };
