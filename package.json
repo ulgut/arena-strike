@@ -1,1 +1,10 @@
-{"type":"module","private":true,"scripts":{"test":"node tools/simtest.mjs"}}
+{
+  "name": "arena-strike",
+  "private": true,
+  "type": "module",
+  "description": "Browser team-deathmatch FPS: bots, split-screen, serverless WebRTC multiplayer.",
+  "scripts": {
+    "test": "node tools/simtest.mjs",
+    "serve": "python3 -m http.server 8765"
+  }
+}
