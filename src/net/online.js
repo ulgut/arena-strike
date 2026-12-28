@@ -59,7 +59,7 @@ export class Online {
   }
 
   async handleHash() {
-    const m = /#(join|reply)=([A-Za-z0-9_-]+)/.exec(location.hash);
+    const m = /#(j|r|join|reply)=([A-Za-z0-9_-]+)/.exec(location.hash);
     if (!m) return;
     history.replaceState(null, '', location.pathname + location.search);
     const code = m[2];
@@ -79,7 +79,7 @@ export class Online {
       }
     }
     // 2) otherwise handle it here
-    if (m[1] === 'join') {
+    if (m[1][0] === 'j') {
       if (this.role !== 'host') this.host();
       this.acceptCode(code);
     } else if (this.pending) {

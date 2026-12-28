@@ -79,10 +79,21 @@ function waitIce(pc, ms = 3000) {
 }
 
 // ---------------------------------------------------------------- compact codes
-// Binary-pack only what WebRTC needs (ICE ufrag/pwd, DTLS fingerprint, UDP candidates) and rebuild
-// a minimal data-channel SDP on the other side. ~80 bytes -> ~110 base64url chars (vs ~2 KB of raw SDP).
+// A code carries the bare minimum for a WebRTC data connection:
+//   flags(1) + DTLS fingerprint(32) + at most two candidates.
+// ICE ufrag/pwd are DERIVED from the fingerprint (we set them via SDP before setLocalDescription), so they
+// aren't transmitted; if a browser refuses that, they're included and a flag says so.
+// Join codes carry one LAN (host/mDNS) + one public (srflx) address. Reply codes carry only the public
+// address: the host's LAN address is learned automatically (peer-reflexive) from the joiner's checks.
 const ICE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const CTYPES = ['host', 'srflx', 'prflx', 'relay'];
+const F = { REPLY: 1, CREDS: 2, MDNS: 4, HOST4: 8, SRFLX: 16, SAMEPORT: 32, RELAY: 64 };
+
+function bitsToIce(bytes, n) {
+  let acc = 0, bits = 0, i = 0, s = '';
+  while (s.length < n) { if (bits < 6) { acc = ((acc << 8) | bytes[i++ % bytes.length]) & 0xffff; bits += 8; } bits -= 6; s += ICE_CHARS[(acc >> bits) & 63]; }
+  return s;
+}
+function deriveCreds(fp) { const t = bitsToIce(fp, 26); return { ufrag: t.slice(0, 4), pwd: t.slice(4) }; }
 
 function packIceStr(out, str) {
   out.push(str.length);
@@ -90,96 +101,112 @@ function packIceStr(out, str) {
   for (const ch of str) {
     const v = ICE_CHARS.indexOf(ch);
     if (v < 0) throw new Error('unsupported ICE char');
-    acc = (acc << 6) | v; bits += 6;
+    acc = ((acc << 6) | v) & 0xffff; bits += 6;
     while (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); }
   }
   if (bits > 0) out.push((acc << (8 - bits)) & 255);
 }
 function unpackIceStr(b, o) {
   const len = b[o.i++]; let acc = 0, bits = 0, s = '';
-  while (s.length < len) {
-    if (bits < 6) { acc = (acc << 8) | b[o.i++]; bits += 8; }
-    bits -= 6; s += ICE_CHARS[(acc >> bits) & 63];
-  }
+  while (s.length < len) { if (bits < 6) { acc = ((acc << 8) | b[o.i++]) & 0xffff; bits += 8; } bits -= 6; s += ICE_CHARS[(acc >> bits) & 63]; }
   return s;
 }
 
-function sdpToBytes(sdp, kind, name) {
-  const ufrag = /a=ice-ufrag:(\S+)/.exec(sdp)[1];
-  const pwd = /a=ice-pwd:(\S+)/.exec(sdp)[1];
-  const fp = /a=fingerprint:sha-256 (\S+)/i.exec(sdp)[1].split(':').map(h => parseInt(h, 16));
-  const out = [(1 << 4) | kind];
-  if (kind === 1) { const nb = new TextEncoder().encode((name || '').slice(0, 12)); out.push(nb.length, ...nb); }
-  packIceStr(out, ufrag); packIceStr(out, pwd);
-  out.push(...fp);
-  const cands = [];
-  const re = /a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ (\w+)/gi;
-  let m;
-  while ((m = re.exec(sdp))) {
-    const [, addr, port, typ] = m;
-    let ak, ab;
-    if (/^\d+\.\d+\.\d+\.\d+$/.test(addr)) { ak = 0; ab = addr.split('.').map(Number); }
-    else if (/^[0-9a-f-]{36}\.local$/i.test(addr)) { ak = 2; ab = addr.slice(0, 36).replace(/-/g, '').match(/../g).map(h => parseInt(h, 16)); }
-    else if (addr.includes(':')) {
-      ak = 1;
-      const parts = addr.split('::'), head = parts[0] ? parts[0].split(':') : [], tail = parts[1] ? parts[1].split(':') : [];
-      const groups = [...head, ...new Array(8 - head.length - tail.length).fill('0'), ...tail];
-      ab = groups.flatMap(g => { const v = parseInt(g || '0', 16); return [v >> 8, v & 255]; });
-    } else continue;
-    const ti = CTYPES.indexOf(typ); if (ti < 0) continue;
-    cands.push({ head: ti | (ak << 2), ab, port: +port });
-  }
-  // keep it short: prefer relay, srflx, then host; at most 5 candidates
-  cands.sort((a, b) => [3, 1, 2, 0].indexOf(b.head & 3) - [3, 1, 2, 0].indexOf(a.head & 3));
-  const picked = cands.slice(0, 5);
-  out.push(picked.length);
-  for (const c of picked) out.push(c.head, ...c.ab, c.port >> 8, c.port & 255);
-  return new Uint8Array(out);
+const fpOf = sdp => /a=fingerprint:sha-256 (\S+)/i.exec(sdp)[1].split(':').map(h => parseInt(h, 16));
+
+// Rewrite ufrag/pwd in a local description to the fingerprint-derived values. Returns {sdp, derived}.
+function mungeCreds(sdp) {
+  const c = deriveCreds(fpOf(sdp));
+  return sdp.replace(/a=ice-ufrag:\S+/g, 'a=ice-ufrag:' + c.ufrag).replace(/a=ice-pwd:\S+/g, 'a=ice-pwd:' + c.pwd);
+}
+async function setLocalShort(pc, desc) {
+  try { await pc.setLocalDescription({ type: desc.type, sdp: mungeCreds(desc.sdp) }); return true; }
+  catch { await pc.setLocalDescription(desc); return false; }
 }
 
-function bytesToSdp(b) {
-  const o = { i: 1 };
-  const kind = b[0] & 15;
-  let name = '';
-  if (kind === 1) { const n = b[o.i++]; name = new TextDecoder().decode(b.slice(o.i, o.i + n)); o.i += n; }
-  const ufrag = unpackIceStr(b, o), pwd = unpackIceStr(b, o);
-  const fp = [...b.slice(o.i, o.i + 32)].map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(':'); o.i += 32;
-  const n = b[o.i++];
-  const lines = [];
-  for (let k = 0; k < n; k++) {
-    const head = b[o.i++], typ = CTYPES[head & 3], ak = head >> 2;
-    let addr;
-    if (ak === 0) { addr = [...b.slice(o.i, o.i + 4)].join('.'); o.i += 4; }
-    else if (ak === 1) { const g = []; for (let j = 0; j < 16; j += 2) g.push(((b[o.i + j] << 8) | b[o.i + j + 1]).toString(16)); addr = g.join(':'); o.i += 16; }
-    else { const h = [...b.slice(o.i, o.i + 16)].map(x => x.toString(16).padStart(2, '0')).join(''); addr = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}.local`; o.i += 16; }
-    const port = (b[o.i] << 8) | b[o.i + 1]; o.i += 2;
-    const prio = { host: 2122260223, srflx: 1686052607, prflx: 1845501695, relay: 41885439 }[typ] - k;
-    lines.push(`a=candidate:${k + 1} 1 udp ${prio} ${addr} ${port} typ ${typ}${typ === 'host' ? '' : ' raddr 0.0.0.0 rport 0'} generation 0`);
+function pickCandidates(sdp) {
+  const all = [];
+  const re = /a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ (\w+)/gi;
+  let m;
+  while ((m = re.exec(sdp))) all.push({ addr: m[1], port: +m[2], typ: m[3] });
+  const v4 = a => /^\d+\.\d+\.\d+\.\d+$/.test(a);
+  return {
+    mdns: all.find(c => c.typ === 'host' && /^[0-9a-f-]{36}\.local$/i.test(c.addr)),
+    host4: all.find(c => c.typ === 'host' && v4(c.addr) && !c.addr.startsWith('169.254.')),
+    srflx: all.find(c => c.typ === 'srflx' && v4(c.addr)),
+    relay: all.find(c => c.typ === 'relay' && v4(c.addr)),
+  };
+}
+
+function encodeDesc(sdp, isReply, derived) {
+  const c = pickCandidates(sdp);
+  let flags = isReply ? F.REPLY : 0;
+  const body = [];
+  if (!derived) {
+    flags |= F.CREDS;
+    packIceStr(body, /a=ice-ufrag:(\S+)/.exec(sdp)[1]);
+    packIceStr(body, /a=ice-pwd:(\S+)/.exec(sdp)[1]);
   }
+  body.push(...fpOf(sdp));
+  // LAN candidate: always in join codes; in replies only when there is no public address to offer
+  let lanPort = -1;
+  if (!isReply || !c.srflx) {
+    if (c.mdns) { flags |= F.MDNS; body.push(...c.mdns.addr.slice(0, 36).replace(/-/g, '').match(/../g).map(h => parseInt(h, 16)), c.mdns.port >> 8, c.mdns.port & 255); lanPort = c.mdns.port; }
+    else if (c.host4) { flags |= F.HOST4; body.push(...c.host4.addr.split('.').map(Number), c.host4.port >> 8, c.host4.port & 255); lanPort = c.host4.port; }
+  }
+  if (c.srflx) {
+    flags |= F.SRFLX;
+    body.push(...c.srflx.addr.split('.').map(Number));
+    if (c.srflx.port === lanPort) flags |= F.SAMEPORT; else body.push(c.srflx.port >> 8, c.srflx.port & 255);
+  }
+  if (c.relay) { flags |= F.RELAY; body.push(...c.relay.addr.split('.').map(Number), c.relay.port >> 8, c.relay.port & 255); }
+  return new Uint8Array([flags, ...body]);
+}
+
+function decodeDesc(b) {
+  const o = { i: 1 }, flags = b[0];
+  let ufrag, pwd;
+  if (flags & F.CREDS) { ufrag = unpackIceStr(b, o); pwd = unpackIceStr(b, o); }
+  const fpBytes = b.slice(o.i, o.i + 32); o.i += 32;
+  if (fpBytes.length < 32) throw new Error('short');
+  if (!(flags & F.CREDS)) ({ ufrag, pwd } = deriveCreds(fpBytes));
+  const fp = [...fpBytes].map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(':');
+  const port = () => { const p = (b[o.i] << 8) | b[o.i + 1]; o.i += 2; return p; };
+  const ip4 = () => { const a = [...b.slice(o.i, o.i + 4)].join('.'); o.i += 4; return a; };
+  const cands = [];
+  let lanPort = 0;
+  if (flags & F.MDNS) {
+    const h = [...b.slice(o.i, o.i + 16)].map(x => x.toString(16).padStart(2, '0')).join(''); o.i += 16;
+    lanPort = port();
+    cands.push(['host', `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}.local`, lanPort]);
+  } else if (flags & F.HOST4) { const a = ip4(); lanPort = port(); cands.push(['host', a, lanPort]); }
+  if (flags & F.SRFLX) { const a = ip4(); cands.push(['srflx', a, flags & F.SAMEPORT ? lanPort : port()]); }
+  if (flags & F.RELAY) { const a = ip4(); cands.push(['relay', a, port()]); }
+  const prio = { host: 2122260223, srflx: 1686052607, relay: 41885439 };
+  const lines = cands.map(([typ, addr, p], k) =>
+    `a=candidate:${k + 1} 1 udp ${prio[typ]} ${addr} ${p} typ ${typ}${typ === 'host' ? '' : ' raddr 0.0.0.0 rport 0'} generation 0`);
+  const isReply = !!(flags & F.REPLY);
   const sdp = ['v=0', `o=- ${Date.now()}${(Math.random() * 1e6) | 0} 2 IN IP4 127.0.0.1`, 's=-', 't=0 0', 'a=group:BUNDLE 0', 'a=msid-semantic: WMS',
     'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', ...lines,
-    `a=ice-ufrag:${ufrag}`, `a=ice-pwd:${pwd}`, `a=fingerprint:sha-256 ${fp}`, `a=setup:${kind === 1 ? 'actpass' : 'active'}`,
+    `a=ice-ufrag:${ufrag}`, `a=ice-pwd:${pwd}`, `a=fingerprint:sha-256 ${fp}`, `a=setup:${isReply ? 'active' : 'actpass'}`,
     'a=mid:0', 'a=sctp-port:5000', 'a=max-message-size:262144'].join('\r\n') + '\r\n';
-  return { kind, name, sdp };
+  return { kind: isReply ? 'reply' : 'join', sdp };
 }
 
 const b64u = bytes => { let s = ''; for (const x of bytes) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64u = str => { const b = str.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(b + '==='.slice((b.length + 3) % 4)), c => c.charCodeAt(0)); };
 
-/** Accepts a bare code or a full link (…#join=CODE / …#reply=CODE). Returns { kind: 'join'|'reply', name, sdp }. */
+/** Accepts a bare code or a full link (…#j=CODE / …#r=CODE). Returns { kind: 'join'|'reply', sdp }. */
 export function decodeCode(input) {
-  const m = /(?:join|reply|c)=([A-Za-z0-9_-]+)/.exec(input);
+  const m = /(?:[#?&](?:j|r|join|reply)=)([A-Za-z0-9_-]+)/.exec(input);
   const code = (m ? m[1] : input).trim().replace(/[^A-Za-z0-9_-]/g, '');
-  let r;
-  try { r = bytesToSdp(unb64u(code)); } catch { throw new Error('That code looks incomplete — send the whole link/code.'); }
-  if (r.kind !== 1 && r.kind !== 2) throw new Error('Not an Arena Strike code.');
-  return { kind: r.kind === 1 ? 'join' : 'reply', name: r.name, sdp: r.sdp };
+  try { return decodeDesc(unb64u(code)); } catch { throw new Error('That code looks incomplete — send the whole link/code.'); }
 }
 
 /** Link for a code that opens the game and delivers the code automatically. */
 export function codeLink(kind, code) {
   const base = location.origin + location.pathname.replace(/index\.html$/, '');
-  return `${base}#${kind}=${code}`;
+  return `${base}#${kind === 'join' ? 'j' : 'r'}=${code}`;
 }
 
 // ---------------------------------------------------------------- manual signaling API
@@ -187,9 +214,10 @@ export function codeLink(kind, code) {
 export async function createJoinCode(name) {
   const pc = new RTCPeerConnection(rtcConfig());
   const link = new Link(pc);
-  await pc.setLocalDescription(await pc.createOffer());
+  const derived = await setLocalShort(pc, await pc.createOffer());
   await waitIce(pc);
-  const code = b64u(sdpToBytes(pc.localDescription.sdp, 1, name));
+  const code = b64u(encodeDesc(pc.localDescription.sdp, false, derived));
+  void name;
   return {
     code, link: codeLink('join', code),
     async finish(reply) {
@@ -210,9 +238,9 @@ export async function acceptJoinCode(joinCodeOrLink) {
   const pc = new RTCPeerConnection(rtcConfig());
   const link = new Link(pc);
   await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp });
-  await pc.setLocalDescription(await pc.createAnswer());
+  const derived = await setLocalShort(pc, await pc.createAnswer());
   await waitIce(pc);
-  const code = b64u(sdpToBytes(pc.localDescription.sdp, 2));
+  const code = b64u(encodeDesc(pc.localDescription.sdp, true, derived));
   const conn = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 120000))]);
-  return { name: o.name, code, link: codeLink('reply', code), conn };
+  return { name: '', code, link: codeLink('reply', code), conn };
 }
