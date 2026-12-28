@@ -339,7 +339,6 @@ export function makeChute(team) {
     const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(Math.cos(a) * 1.9, 4.6, Math.sin(a) * 1.9), new THREE.Vector3(0, 1.5, 0)]);
     g.add(new THREE.Line(geo, lineMat));
   }
-  g.visible = false;
   return g;
 }
 

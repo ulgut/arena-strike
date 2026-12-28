@@ -3,22 +3,19 @@
 // camera, comms + emote wheels, and bail-out while driving.
 export const hasTouch = () => matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
+// Main buttons (right side). Gadgets live in a tray behind the 🎒 button to keep the screen clean.
 const BTN = [
-  // id, label, x(right%), y(bottom%), size
-  ['fire', '🔥', 9, 26, 92],
-  ['aim', '🎯', 24, 12, 60],
-  ['jump', '⤒', 9, 6, 58],
-  ['crouch', '⤓', 22, 32, 50],
-  ['reload', '⟳', 36, 12, 48],
-  ['swap', '⇄', 36, 28, 48],
-  ['gren', '💣', 9, 50, 48],
-  ['cam', '📷', 21, 52, 44],
-  ['xray', '👁', 33, 58, 44],
-  ['med', '➕', 45, 52, 44],
-  ['bail', 'F', 33, 44, 48],
-  ['cmd', '📢', 3, 72, 42],
-  ['emote', '😀', 3, 61, 42],
+  // id, icon, label, right%, bottom%, size(px)
+  ['fire', '🔫', 'FIRE', 7, 22, 78],
+  ['aim', '🎯', 'AIM', 20, 10, 50],
+  ['jump', '⤒', 'JUMP', 6, 6, 50],
+  ['crouch', '⤓', 'CROUCH', 20, 30, 40],
+  ['reload', '⟳', 'RELOAD', 30, 8, 40],
+  ['swap', '⇄', 'SWAP', 30, 22, 40],
+  ['bag', '🎒', 'GADGETS', 6, 44, 44],
+  ['bail', '⏏', 'BAIL', 20, 46, 50],
 ];
+const TRAY = [['gren', '💣', 'Grenade'], ['cam', '📷', 'Camera'], ['xray', '👁', 'X-ray'], ['med', '➕', 'Medkit'], ['cmd', '📢', 'Commands'], ['emote', '😀', 'Emotes']];
 
 export class TouchControls {
   constructor(root) {
@@ -30,8 +27,10 @@ export class TouchControls {
     this.aim = false; this.crouch = false;
     this.wheel = null; this.wheelPick = null;
     this.active = false;
-    root.innerHTML = `<div class="tstick"><div class="tknob"></div></div>` +
-      BTN.map(([id, label, x, y, sz]) => `<div class="tbtn" data-b="${id}" style="right:${x}%;bottom:${y}%;width:${sz}px;height:${sz}px;font-size:${Math.round(sz * 0.42)}px">${label}</div>`).join('');
+    root.innerHTML = `<div class="tstick"><div class="tsprint">SPRINT</div><div class="tknob"></div><div class="thint">move · push to edge to sprint</div></div>` +
+      BTN.map(([id, icon, label, x, y, sz]) => `<div class="tbtn" data-b="${id}" style="right:${x}%;bottom:${y}%;width:${sz}px;height:${sz}px;font-size:${Math.round(sz * 0.38)}px"><span>${icon}</span><i>${label}</i></div>`).join('') +
+      `<div class="ttray hidden">${TRAY.map(([id, icon, label]) => `<div class="tbtn titem" data-b="${id}"><span>${icon}</span><i>${label}</i></div>`).join('')}</div>`;
+    this.tray = root.querySelector('.ttray');
     this.stick = root.querySelector('.tstick'); this.knob = root.querySelector('.tknob');
     this.touches = new Map();  // touch id -> { kind: 'move'|'look'|'btn', id, x0, y0, x, y }
     const opt = { passive: false };
@@ -62,8 +61,9 @@ export class TouchControls {
         if (id === 'fire') this.held.fire = true;
         else if (id === 'aim') this.aim = !this.aim;
         else if (id === 'crouch') this.crouch = !this.crouch;
-        else if (id === 'cmd' || id === 'emote') this.wheel = this.wheel ? null : id;
-        else this.taps.add(id);
+        else if (id === 'bag') this.tray.classList.toggle('hidden');
+        else if (id === 'cmd' || id === 'emote') { this.wheel = this.wheel ? null : id; this.tray.classList.add('hidden'); }
+        else { this.taps.add(id); if (b.classList.contains('titem')) this.tray.classList.add('hidden'); }
         this.touches.set(t.identifier, { kind: 'btn', id, el: b, x: t.clientX, y: t.clientY });
         continue;
       }
@@ -87,6 +87,7 @@ export class TouchControls {
         if (r > max) { dx *= max / r; dy *= max / r; }
         this.move.x = dx / max; this.move.y = dy / max;
         this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        this.stick.classList.toggle('sprinting', this.move.y < -0.92);
       } else {
         // look: from the right-half drag area, or while holding the fire button (aim while shooting)
         if (s.kind === 'look' || s.id === 'fire') { this.look.dx += t.clientX - s.x; this.look.dy += t.clientY - s.y; }
@@ -100,7 +101,7 @@ export class TouchControls {
     for (const t of e.changedTouches) {
       const s = this.touches.get(t.identifier);
       if (!s) continue;
-      if (s.kind === 'move') { this.move.x = this.move.y = 0; this.knob.style.transform = ''; this.stick.classList.remove('on'); }
+      if (s.kind === 'move') { this.move.x = this.move.y = 0; this.knob.style.transform = ''; this.stick.classList.remove('on', 'sprinting'); }
       if (s.kind === 'btn') { s.el.classList.remove('on'); if (s.id === 'fire') this.held.fire = false; }
       this.touches.delete(t.identifier);
     }

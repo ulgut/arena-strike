@@ -341,9 +341,9 @@ export class Renderer {
         if (!a.chute) { a.chute = makeChute(p.team); o.add(a.chute); if (a.layer != null) a.chute.traverse(x => x.layers.set(a.layer)); }
         const freefall = p.drop === 'free' || p.drop === 'exit', chuting = p.drop === 'chute';
         o.visible = p.drop !== 'heli';
-        a.chute.visible = chuting;
+        a.chute.visible = true;   // packed = tiny scale (keeps it compiled; no stall when it opens)
         if (chuting) { a.chuteOpen = Math.min(1, (a.chuteOpen || 0) + dt * 3); a.chute.scale.set(a.chuteOpen, 0.3 + a.chuteOpen * 0.7, a.chuteOpen); a.chute.rotation.z = Math.sin(time * 1.7) * 0.08; o.rotation.z = Math.sin(time * 1.7) * 0.05; }
-        else a.chuteOpen = 0;
+        else { a.chuteOpen = 0; a.chute.scale.setScalar(0.001); }
         if (freefall) o.rotation.x = -1.25;   // belly-down skydive
         // velocity-driven walk cycle (smoothed), split into forward/side components
         const vx = p.vx || 0, vz = p.vz || 0;
