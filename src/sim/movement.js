@@ -1,5 +1,5 @@
 // Character movement: acceleration, gravity, AABB collision with auto step-up/step-down.
-import { GRAVITY, JUMP_V, RUN_SPEED, PLAYER_R, PLAYER_H, STEP_H, MANTLE_H, CROUCH_H, CROUCH_SPEED, CHUTE_VY } from './constants.js';
+import { GRAVITY, JUMP_V, RUN_SPEED, PLAYER_R, PLAYER_H, STEP_H, MANTLE_H, CROUCH_H, CROUCH_SPEED, CHUTE_VY, FREEFALL_VY } from './constants.js';
 
 /**
  * p: { x,y,z, vx,vy,vz, onGround, yaw }
@@ -16,9 +16,9 @@ export function movePlayer(world, p, fwd, strafe, jump, dt, speedMul = 1, crouch
   let wz = -cy * fwd - sy * strafe;
   const wl = Math.hypot(wx, wz);
   if (wl > 1) { wx /= wl; wz /= wl; }
-  const speed = RUN_SPEED * speedMul;
+  const speed = RUN_SPEED * speedMul * (p.drop ? 1.3 : 1);   // glide faster while dropping
   const tx = wx * speed, tz = wz * speed;
-  const rate = p.onGround ? 14 : p.drop ? 4 : (wl > 0.01 ? 3 : 0.3);
+  const rate = p.onGround ? 14 : p.drop ? 9 : (wl > 0.01 ? 3 : 0.3);   // full steering from the moment you jump out
   const k = Math.min(1, rate * dt);
   p.vx += (tx - p.vx) * k;
   p.vz += (tz - p.vz) * k;
@@ -29,6 +29,7 @@ export function movePlayer(world, p, fwd, strafe, jump, dt, speedMul = 1, crouch
   if (p.drop) {
     // helicopter drop: short freefall, then the parachute opens and descent slows (with a little jolt)
     p.dropFree -= dt;
+    if (p.dropFree > 0 && p.vy < FREEFALL_VY) p.vy += (FREEFALL_VY - p.vy) * Math.min(1, dt * 6); // belly-down drag
     if (p.dropFree <= 0) { p.vy += GRAVITY * dt; p.vy += (CHUTE_VY - p.vy) * Math.min(1, dt * 4); } // canopy lift + drag
   }
 

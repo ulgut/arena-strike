@@ -1,7 +1,7 @@
 // Authoritative game simulation. Runs in the host's browser (or locally for solo play).
 import {
   TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
-  MAX_HP, DEFAULT_KILL_TARGET, DROP_HEIGHT, FREEFALL_T, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
+  MAX_HP, DEFAULT_KILL_TARGET, DROP_HEIGHT, FREEFALL_T, DROP_TOWARD_CENTER, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
 } from './constants.js';
 import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
 import { World, rayAABB } from './world.js';
@@ -368,7 +368,18 @@ export class Game {
       const score = minD - (occupied ? 1000 : 0) - (seen ? 40 : 0) + Math.random() * 6;
       if (score > bestScore) { bestScore = score; best = { x: s.x + (Math.random() - 0.5) * 3, y, z: s.z + (Math.random() - 0.5) * 3, src: s }; }
     }
-    // drop in from a helicopter above the spawn point (lowered if something is overhead)
+    // helicopter drop: fly out from the base toward the middle of the map and drop there (spread out),
+    // unless this player is taking a ground/boat vehicle (then they start at the base point)
+    const wantsHeli = (p.isBot ? true : (p.insertion || 'heli') === 'heli');
+    if (wantsHeli) {
+      const k = DROP_TOWARD_CENTER;
+      for (let tries = 0; tries < 8; tries++) {
+        const jx = (Math.random() - 0.5) * 22, jz = (Math.random() - 0.5) * 22;
+        const dx = best.x * (1 - k) + jx, dz = best.z * (1 - k) + jz;
+        const gy = this.world.groundBelow(dx, 100, dz);
+        if (!this.world.collide(dx, gy + 0.05, dz)) { best = { ...best, x: dx, y: gy, z: dz }; break; }
+      }
+    }
     let dropY = best.y + DROP_HEIGHT;
     while (dropY > best.y + 4 && this.world.collide(best.x, dropY, best.z)) dropY -= 2;
     for (let y = best.y + 2; y < dropY; y += 1) if (this.world.collide(best.x, y, best.z)) { dropY = best.y; break; }
@@ -376,7 +387,7 @@ export class Game {
     const zs = this.map.spawns[zone];
     const hx = zs.reduce((a, s) => a + s.x, 0) / zs.length, hz = zs.reduce((a, s) => a + s.z, 0) / zs.length;
     const heli = this.helis[zone] || (this.helis[zone] = { id: 'h' + zone, team: p.team, t0: this.time });
-    Object.assign(heli, { x: hx, z: hz, y: dropY + 4, team: p.team, until: this.time + 5, yaw: Math.atan2(hx, hz) });
+    Object.assign(heli, { x: best.x, z: best.z, y: dropY + 4, team: p.team, until: this.time + 5, yaw: Math.atan2(hx, hz) });
     if (this.time - heli.t0 > 30 || heli.gone) { heli.t0 = this.time; heli.gone = false; }
     const dropping = dropY > best.y + 4;
     Object.assign(p, {
