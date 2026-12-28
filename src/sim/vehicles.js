@@ -1,66 +1,74 @@
-// Insertion vehicles: jeeps, tanks and boats carry a spawning player along a scripted route, then drop
-// them off. Riders can look around and shoot the whole time; the vehicles fight too (jeep/boat machine
-// guns, tank cannon) and give the rider armour.
+// Insertion vehicles (jeep / tank / boat):
+//   'auto'   – cinematic: the vehicle rolls out of your base and drives itself toward the middle of the map
+//              (its gun auto-fires at enemies). Third-person chase camera.
+//   'drive'  – YOU drive it for DRIVE_TIME seconds: W/S throttle, A/D steer, mouse aims the turret, click fires
+//              the vehicle weapon (tank cannon / mounted MG), F bails out early. Bots skip this phase.
+//   'parked' – you hop out; the vehicle sits for a few seconds and is removed.
 import { EYE_H } from './constants.js';
 import { WEAPONS } from './weapons.js';
 
+export const DRIVE_TIME = 10;
+
 export const INSERTIONS = [
-  { id: 'heli', label: 'Helicopter', icon: '🚁', desc: 'Skydive + parachute over your base' },
-  { id: 'jeep', label: 'Jeep', icon: '🚙', desc: 'Fast push forward · mounted MG' },
-  { id: 'tank', label: 'Tank', icon: '🛡️', desc: 'Slow, armoured · cannon' },
-  { id: 'boat', label: 'Boat', icon: '🚤', desc: 'Flank through the waterways' },
+  { id: 'heli', label: 'Helicopter', icon: '🚁', desc: 'Skydive in, pull your chute' },
+  { id: 'jeep', label: 'Jeep', icon: '🚙', desc: 'Fast · mounted MG · drive it' },
+  { id: 'tank', label: 'Tank', icon: '🛡️', desc: 'Armoured · cannon · drive it' },
+  { id: 'boat', label: 'Boat', icon: '🚤', desc: 'Waterways (Foundry, Neon)' },
 ];
 
-const SPEC = {
-  jeep: { speed: 15, len: 46, seat: 1.15, armor: 0.8, width: 1.4, gun: 'vmg', rate: 0.13, range: 55 },
-  tank: { speed: 6.5, len: 30, seat: 2.3, armor: 0.4, width: 1.9, gun: 'cannon', rate: 3.2, range: 75 },
-  boat: { speed: 10, len: 0, seat: 0.75, armor: 0.8, width: 1.2, gun: 'vmg', rate: 0.15, range: 55 },
+export const SPEC = {
+  jeep: { speed: 15, seat: 1.15, armor: 0.8, width: 1.4, radius: 1.5, gun: 'vmg', autoRate: 0.22, range: 55, maxV: 22, accel: 12, turn: 1.9, rev: 7, hp: 300 },
+  tank: { speed: 7, seat: 2.3, armor: 0.4, width: 1.9, radius: 2.1, gun: 'cannon', autoRate: 5, range: 75, maxV: 10, accel: 5, turn: 1.1, rev: 4, hp: 900, pivot: true },
+  boat: { speed: 11, seat: 0.75, armor: 0.8, width: 1.2, radius: 1.4, gun: 'vmg', autoRate: 0.25, range: 55, maxV: 18, accel: 9, turn: 1.6, rev: 5, hp: 260 },
 };
 
-WEAPONS.vmg = { id: 'vmg', name: 'Mounted MG', dmg: 6, head: 1.5, rate: 0.13, auto: true, mag: 999, reload: 0, spread: 0.035, pellets: 1, near: 20, far: 55, minF: 0.6, recoil: 0, range: 60, hidden: true };
-WEAPONS.cannon = { id: 'cannon', name: 'Tank Cannon', dmg: 0, head: 1, rate: 2.2, auto: false, mag: 999, reload: 0, spread: 0.01, pellets: 1, near: 100, far: 200, minF: 1, recoil: 0, range: 120, hidden: true };
+WEAPONS.vmg = { id: 'vmg', name: 'Mounted MG', dmg: 8, head: 1.5, rate: 0.1, auto: true, mag: 999, reload: 0, spread: 0.03, pellets: 1, near: 25, far: 60, minF: 0.6, recoil: 0.004, range: 80, hidden: true };
+WEAPONS.cannon = { id: 'cannon', name: 'Tank Cannon', dmg: 0, head: 1, rate: 1.6, auto: false, mag: 999, reload: 0, spread: 0.006, pellets: 1, near: 100, far: 200, minF: 1, recoil: 0.05, range: 140, hidden: true };
 
 export function initVehicles(g) { g.vehicles = []; }
 
 const ease = t => t * t * (3 - 2 * t);
 
-// Build a polyline [[x,y,z],...] for a ground vehicle from the team's corner toward the map centre,
-// following terrain height, stopping before obstacles. Tries a few headings, keeps the longest.
+function zoneCenter(g, zone) {
+  const zs = g.map.spawns[zone];
+  return { x: zs.reduce((a, s) => a + s.x, 0) / zs.length, z: zs.reduce((a, s) => a + s.z, 0) / zs.length };
+}
+
+// Ground route from the base toward the middle of the map, following terrain, stopping before obstacles.
 function groundRoute(g, zone, spec) {
-  const w = g.world, zs = g.map.spawns[zone];
-  const cx = zs.reduce((a, s) => a + s.x, 0) / zs.length, cz = zs.reduce((a, s) => a + s.z, 0) / zs.length;
-  const base = Math.atan2(-cx, -cz);
+  const w = g.world, c = zoneCenter(g, zone);
+  const base = Math.atan2(-c.x, -c.z);
+  const want = Math.hypot(c.x, c.z) * 0.72;
   let best = null;
-  for (const off of [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8]) {
+  for (const off of [0, 0.2, -0.2, 0.4, -0.4, 0.65, -0.65]) {
     const a = base + off, dx = Math.sin(a), dz = Math.cos(a);
     const pts = [];
-    let lastY = w.groundBelow(cx, 50, cz, spec.width);
-    for (let s = 0; s <= spec.len; s += 1.5) {
-      const x = cx + dx * s, z = cz + dz * s;
+    let lastY = w.groundBelow(c.x, 50, c.z, spec.width);
+    for (let s = 0; s <= want; s += 1.5) {
+      const x = c.x + dx * s, z = c.z + dz * s;
       const y = w.groundBelow(x, lastY + 0.7, z, spec.width);
       if (Math.abs(y - lastY) > 0.65 || w.collide(x, y + 0.3, z, spec.width * 0.8, 1.6)) break;
       pts.push([x, y, z]); lastY = y;
     }
     if (!best || pts.length > best.length) best = pts;
+    if (best.length * 1.5 >= want * 0.95) break;
   }
+  if (best && best.length > 12) best = best.slice(0, best.length - 3);   // stop short of the obstacle
   return best && best.length >= 8 ? best : null;
 }
 
-// Boat: ride along the waterway whose start is nearest to the team's base, to the waterway's drop point.
+// Boat: the waterway route whose start is nearest to the base.
 function boatRoute(g, zone) {
   const water = g.map.water || [];
   if (!water.length) return null;
-  const zs = g.map.spawns[zone];
-  const cx = zs.reduce((a, s) => a + s.x, 0) / zs.length, cz = zs.reduce((a, s) => a + s.z, 0) / zs.length;
+  const c = zoneCenter(g, zone);
   let best = null, bd = 1e9;
   for (const wa of water) for (const route of wa.routes) {
     for (const r of [route, [...route].reverse()]) {
-      const d = Math.hypot(r[0][0] - cx, r[0][1] - cz);
+      const d = Math.hypot(r[0][0] - c.x, r[0][1] - c.z);
       if (d < bd) { bd = d; best = { r, y: wa.y }; }
     }
   }
-  if (!best) return null;
-  // densify
   const pts = [];
   for (let i = 0; i < best.r.length - 1; i++) {
     const [ax, az] = best.r[i], [bx, bz] = best.r[i + 1];
@@ -79,7 +87,8 @@ export function measure(path) {
 
 export function samplePath(v, t) {
   const u = Math.max(0, Math.min(1, (t - v.t0) / v.dur));
-  const s = ease(u) * v.cum[v.cum.length - 1];
+  // accelerate out of the base, cruise, slow at the end
+  const s = (u < 0.15 ? ease(u / 0.15) * 0.075 : u > 0.85 ? 0.925 + ease((u - 0.85) / 0.15) * 0.075 : 0.075 + (u - 0.15) / 0.7 * 0.85) * v.cum[v.cum.length - 1];
   let i = 1;
   while (i < v.cum.length - 1 && v.cum[i] < s) i++;
   const a = v.path[i - 1], b = v.path[i];
@@ -87,7 +96,54 @@ export function samplePath(v, t) {
   return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, z: a[2] + (b[2] - a[2]) * k, yaw: Math.atan2(-(b[0] - a[0]), -(b[2] - a[2])), u };
 }
 
-/** Try to start a vehicle insertion for p at spawn zone. Returns true if p is now riding. */
+function distToWaterCenter(map, x, z) {
+  const w = inWaterRect(map, x, z, 0) || (map.water || [])[0];
+  if (!w) return 0;
+  const cx = Math.max(w.minX + 3, Math.min(w.maxX - 3, x));
+  return Math.hypot(x - cx, z - (w.minZ + w.maxZ) / 2);
+}
+
+export function inWaterRect(map, x, z, margin = 0) {
+  for (const w of map.water || []) if (x > w.minX + margin && x < w.maxX - margin && z > w.minZ + margin && z < w.maxZ - margin) return w;
+  return null;
+}
+
+/** Arcade driving for the 'drive' phase (shared by host and clients). v: {kind,x,y,z,yaw,speed}. */
+export function driveStep(world, map, v, inp, dt) {
+  const sp = SPEC[v.kind];
+  const thr = inp.fwd || 0, steer = -(inp.strafe || 0);
+  if (thr > 0) v.speed += sp.accel * dt * (v.speed < 0 ? 2 : 1);
+  else if (thr < 0) v.speed -= sp.accel * dt * (v.speed > 0 ? 2 : 0.8);
+  else v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), sp.accel * 0.6 * dt);
+  v.speed = Math.max(-sp.rev, Math.min(sp.maxV, v.speed));
+  const grip = sp.pivot ? 1 : Math.max(0.4, Math.min(1, Math.abs(v.speed) / 4));   // can still creep-turn when stopped
+  v.yaw += steer * sp.turn * dt * grip * (v.speed < -0.1 ? -1 : 1);
+  const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
+  const nx = v.x + fx * v.speed * dt, nz = v.z + fz * v.speed * dt;
+  const lim = world.half - sp.radius - 1;
+  const tryMove = (x, z) => {
+    if (Math.abs(x) > lim || Math.abs(z) > lim) return null;
+    if (v.kind === 'boat') {
+      // stay in the water; if already at the edge, still allow moves that head back inside
+      const m = sp.radius * 0.6;
+      const ok = !!inWaterRect(map, x, z, m) || (!inWaterRect(map, v.x, v.z, m) && !!inWaterRect(map, x, z, 0) && distToWaterCenter(map, x, z) < distToWaterCenter(map, v.x, v.z));
+      return ok ? v.y : null;
+    }
+    const y = world.groundBelow(x, v.y + 0.8, z, sp.radius * 0.6);
+    const r = sp.width * 0.8, stuckNow = !!world.collide(v.x, v.y + 0.3, v.z, r, 1.3);
+    if (y - v.y > 0.8 || (!stuckNow && world.collide(x, y + 0.3, z, r, 1.3))) return null;
+    return y;
+  };
+  // full move, else slide along walls (x-only / z-only), else bump
+  let y = tryMove(nx, nz);
+  if (y !== null) { v.x = nx; v.z = nz; }
+  else if ((y = tryMove(nx, v.z)) !== null) { v.x = nx; v.speed *= 0.97; }
+  else if ((y = tryMove(v.x, nz)) !== null) { v.z = nz; v.speed *= 0.97; }
+  else { v.speed *= -0.25; return; }
+  v.y += (y - v.y) * Math.min(1, dt * 12);
+}
+
+/** Try to start a vehicle insertion for p from spawn zone. Returns true if p is now riding. */
 export function startRide(g, p, kind, zone) {
   const spec = SPEC[kind];
   if (!spec) return false;
@@ -95,44 +151,86 @@ export function startRide(g, p, kind, zone) {
   if (!path) return false;
   const cum = measure(path);
   const len = cum[cum.length - 1];
-  const v = { id: 'v' + g.entSeq++, kind, team: p.team, rider: p.id, path, cum, t0: g.time + 0.4, dur: len / spec.speed * 1.35 + 0.6,
-    spec, next: g.time + 1, turret: 0, parkUntil: 0 };
-  v.parkUntil = v.t0 + v.dur + 5;
-  g.vehicles.push(v);
+  const v = { id: 'v' + g.entSeq++, kind, team: p.team, rider: p.id, path, cum, t0: g.time + 0.6, dur: len / spec.speed * 1.25 + 0.6,
+    spec, next: g.time + 1.5, turret: 0, phase: 'auto', speed: 0, hp: spec.hp, isBot: p.isBot, shotT: 0 };
   const s = samplePath(v, g.time);
-  p.ride = { id: v.id, kind, until: v.t0 + v.dur, armor: spec.armor };
-  Object.assign(p, { x: s.x, y: s.y + spec.seat, z: s.z, yaw: s.yaw, drop: false, onGround: true });
+  Object.assign(v, { x: s.x, y: s.y, z: s.z, yaw: s.yaw });
+  g.vehicles.push(v);
+  p.ride = { id: v.id, kind, phase: 'auto', armor: spec.armor, until: v.t0 + v.dur };
+  Object.assign(p, { x: s.x, y: s.y + spec.seat, z: s.z, yaw: s.yaw, drop: null, onGround: true });
   g.events.push({ type: 'ride', id: p.id, kind, v: v.id });
   return true;
+}
+
+function dismount(g, v, rider) {
+  const sx = Math.cos(v.yaw) * (v.spec.radius + 1), sz = -Math.sin(v.yaw) * (v.spec.radius + 1);
+  for (const side of [1, -1]) {
+    const nx = v.x + sx * side, nz = v.z + sz * side;
+    const ny = g.world.groundBelow(nx, v.y + 2, nz);
+    if (!g.world.collide(nx, ny + 0.05, nz) && (v.kind !== 'boat' || ny > v.y - 3)) { rider.x = nx; rider.z = nz; rider.y = ny; break; }
+    rider.y = v.y + v.spec.seat;
+  }
+  rider.ride = null; rider.vy = 3; rider.vx = rider.vz = 0; rider.onGround = false;
+  v.phase = 'parked'; v.parkUntil = g.time + 4; v.speed = 0;
+  g.events.push({ type: 'dismount', id: rider.id, kind: v.kind, x: +rider.x.toFixed(2), y: +rider.y.toFixed(2), z: +rider.z.toFixed(2) });
+}
+
+// Player-fired vehicle weapon (drive phase). dir = aim direction.
+export function vehicleFire(g, v, rider, dir) {
+  const now = g.time, w = WEAPONS[v.spec.gun];
+  if (now < v.shotT) return;
+  v.shotT = now + w.rate;
+  rider.protectUntil = 0;
+  const ox = v.x, oy = v.y + (v.kind === 'tank' ? 2.4 : 1.9), oz = v.z;
+  if (v.kind === 'tank') {
+    const hit = g.world.raycast(ox, oy, oz, dir[0], dir[1], dir[2], w.range);
+    let end = hit.t;
+    for (const q of g.players.values()) {   // direct hits on players stop the shell
+      if (!q.alive || q.team === v.team) continue;
+      const tx = q.x - ox, ty = q.y + 1 - oy, tz = q.z - oz, along = tx * dir[0] + ty * dir[1] + tz * dir[2];
+      if (along > 0 && along < end && Math.hypot(tx - dir[0] * along, ty - dir[1] * along, tz - dir[2] * along) < 0.8) end = along;
+    }
+    g.events.push({ type: 'shot', s: rider.id, w: 'cannon', o: [ox, oy, oz], e: [[ox + dir[0] * end, oy + dir[1] * end, oz + dir[2] * end, 1]], src: 'vehicle' });
+    g.explodeAt(ox + dir[0] * end, oy + dir[1] * end, oz + dir[2] * end, 4.5, 100, rider.id, 'cannon');
+  } else {
+    const sp = w.spread, d = [dir[0] + (Math.random() - 0.5) * sp, dir[1] + (Math.random() - 0.5) * sp, dir[2] + (Math.random() - 0.5) * sp];
+    const l = Math.hypot(...d);
+    g.fireShot(rider, [ox, oy, oz], [d.map(x => x / l)], 'vmg', 0, 'vehicle');
+  }
 }
 
 export function stepVehicles(g, dt) {
   const now = g.time;
   for (const v of g.vehicles) {
-    const s = samplePath(v, now);
-    v.x = s.x; v.y = s.y; v.z = s.z; v.yaw = s.yaw;
     const rider = g.players.get(v.rider);
-    // carry the rider
-    if (rider && rider.ride && rider.ride.id === v.id) {
-      if (!rider.alive) rider.ride = null;
-      else if (now < rider.ride.until) {
-        const vx = (s.x - (rider.x)) / Math.max(dt, 1e-3), vz = (s.z - rider.z) / Math.max(dt, 1e-3);
-        rider.x = s.x; rider.y = s.y + v.spec.seat; rider.z = s.z; rider.vx = vx; rider.vz = vz; rider.vy = 0; rider.onGround = true;
-      } else {
-        // dismount beside the vehicle
-        const sx = Math.cos(v.yaw) * 2.2, sz = -Math.sin(v.yaw) * 2.2;
-        const nx = s.x + sx, nz = s.z + sz;
-        const ny = g.world.groundBelow(nx, s.y + 2, nz);
-        if (!g.world.collide(nx, ny + 0.05, nz)) { rider.x = nx; rider.z = nz; rider.y = ny; }
-        else rider.y = s.y + v.spec.seat;
-        rider.ride = null; rider.vy = 2;
-        g.events.push({ type: 'dismount', id: rider.id, kind: v.kind, x: +rider.x.toFixed(2), y: +rider.y.toFixed(2), z: +rider.z.toFixed(2) });
+    const riding = rider && rider.alive && rider.ride && rider.ride.id === v.id;
+    if (v.phase === 'auto') {
+      const s = samplePath(v, now);
+      v.x = s.x; v.y = s.y; v.z = s.z; v.yaw = s.yaw;
+      if (now >= v.t0 + v.dur) {
+        if (riding && !v.isBot) {
+          v.phase = 'drive'; v.driveUntil = now + DRIVE_TIME; v.speed = 0;
+          rider.ride.phase = 'drive'; rider.ride.until = v.driveUntil;
+          g.events.push({ type: 'drive', id: rider.id, kind: v.kind, until: v.driveUntil, x: v.x, y: v.y, z: v.z, yaw: v.yaw });
+        } else if (riding) dismount(g, v, rider);
+        else { v.phase = 'parked'; v.parkUntil = now + 4; }
+      }
+    } else if (v.phase === 'drive') {
+      if (!riding) { v.phase = 'parked'; v.parkUntil = now + 4; }
+      else {
+        if (rider.ctrl !== 'remote') driveStep(g.world, g.map, v, rider.input || {}, dt);
+        v.turret = rider.yaw;
+        if (now >= v.driveUntil || (rider.input && rider.input.bail)) dismount(g, v, rider);
       }
     }
-    // vehicle weapons: fire at the nearest visible enemy while the ride lasts (and while parked)
-    if (now >= v.next && now < v.t0 + v.dur && rider && rider.alive && rider.ride && rider.ride.id === v.id) {
-      v.next = now + v.spec.rate;
-      const ox = v.x, oy = v.y + (v.kind === 'tank' ? 2.4 : 1.6), oz = v.z;
+    if (riding && rider.ride) {
+      const vx = (v.x - rider.x) / Math.max(dt, 1e-3), vz = (v.z - rider.z) / Math.max(dt, 1e-3);
+      rider.x = v.x; rider.y = v.y + v.spec.seat; rider.z = v.z; rider.vx = vx; rider.vz = vz; rider.vy = 0; rider.onGround = true;
+    } else if (rider && rider.ride && rider.ride.id === v.id && !rider.alive) rider.ride = null;
+    // auto-fire during the cinematic run
+    if (v.phase === 'auto' && now >= v.next && riding) {
+      v.next = now + v.spec.autoRate;
+      const ox = v.x, oy = v.y + (v.kind === 'tank' ? 2.4 : 1.9), oz = v.z;
       let best = null, bd = v.spec.range;
       for (const q of g.players.values()) {
         if (!q.alive || q.team === v.team) continue;
@@ -142,21 +240,12 @@ export function stepVehicles(g, dt) {
       if (best) {
         const tx = best.x - ox, ty = best.y + 1.1 - oy, tz = best.z - oz, l = Math.hypot(tx, ty, tz);
         v.turret = Math.atan2(-tx, -tz);
-        if (v.kind === 'tank') {
-          const d = [tx / l, ty / l, tz / l];
-          const hit = g.world.raycast(ox, oy, oz, d[0], d[1], d[2], l + 2);
-          const end = Math.min(hit.t, l);
-          g.events.push({ type: 'shot', s: rider.id, w: 'cannon', o: [ox, oy, oz], e: [[ox + d[0] * end, oy + d[1] * end, oz + d[2] * end, 1]], src: 'vehicle' });
-          g.explodeAt(ox + d[0] * end, oy + d[1] * end, oz + d[2] * end, 4.2, 85, rider.id, 'cannon');
-        } else {
-          const sp = WEAPONS.vmg.spread;
-          const dir = [tx / l + (Math.random() - 0.5) * sp * 2, ty / l + (Math.random() - 0.5) * sp * 2, tz / l + (Math.random() - 0.5) * sp * 2];
-          const dl = Math.hypot(...dir);
-          g.fireShot(rider, [ox, oy, oz], [dir.map(x => x / dl)], 'vmg', 0, 'vehicle');
-        }
+        v.shotT = 0;
+        vehicleFire(g, v, rider, [tx / l, ty / l, tz / l]);
+        rider.protectUntil = Math.max(rider.protectUntil, 0);
       }
     }
-    if (now > v.parkUntil) v.dead = true;
+    if (v.phase === 'parked' && now > v.parkUntil) v.dead = true;
   }
   g.vehicles = g.vehicles.filter(v => !v.dead);
 }
@@ -170,9 +259,9 @@ export function vehicleEnts(g) {
 // Bots pick an insertion (boat only where the map has water).
 export function botInsertion(g) {
   const r = Math.random();
-  if (r < 0.4) return 'heli';
-  if (r < 0.6) return 'jeep';
-  if (r < 0.8) return 'tank';
+  if (r < 0.45) return 'heli';
+  if (r < 0.65) return 'jeep';
+  if (r < 0.82) return 'tank';
   return (g.map.water || []).length ? 'boat' : 'jeep';
 }
 

@@ -269,28 +269,43 @@ export function makeJet(team) {
 export function makeHeli(team) {
   const tc = TEAMS[team].color;
   const g = new THREE.Group();
-  const body = mat(new THREE.Color(tc).multiplyScalar(0.55).getHex(), { metalness: 0.4, roughness: 0.5 });
+  const body = mat(new THREE.Color(tc).multiplyScalar(0.55).getHex(), { metalness: 0.4, roughness: 0.5, side: THREE.DoubleSide });
+  const inner = mat(0x3a3f36, { roughness: 0.9, side: THREE.DoubleSide });
   const dark = mat(0x22262c, { metalness: 0.5 });
-  const glass = mat(0x1a2a3a, { metalness: 0.9, roughness: 0.1 });
-  g.add(mesh(box(2.6, 2.4, 5.5), body, 0, 0, 0));                        // cabin
-  g.add(mesh(box(2.2, 1.6, 1.6), glass, 0, 0.2, -3.2));                  // cockpit glass
-  g.add(mesh(box(0.7, 0.7, 7), body, 0, 0.5, 6));                        // tail boom
-  g.add(mesh(box(0.15, 2.2, 1.3), body, 0, 1.6, 9.2));                   // tail fin
-  g.add(mesh(box(2.6, 0.3, 0.5), mat(tc), 0, 1.25, 0.5));                // team stripe
-  g.add(mesh(box(0.25, 2.0, 2.8), mat(0x0a0a0a), 1.32, -0.1, 0.4));      // open side door (dark)
+  const glass = mat(0x1a2a3a, { metalness: 0.9, roughness: 0.1, side: THREE.DoubleSide });
+  // cabin made of panels (open at the back) so you can see it from inside
+  g.add(mesh(box(2.6, 0.12, 5.5), inner, 0, -1.2, 0));                   // floor
+  g.add(mesh(box(2.6, 0.12, 5.5), body, 0, 1.2, 0));                     // roof
+  g.add(mesh(box(0.12, 2.4, 5.5), body, -1.3, 0, 0));                    // left wall
+  g.add(mesh(box(0.12, 2.4, 2.0), body, 1.3, 0, -1.75));                 // right wall (front part)
+  g.add(mesh(box(0.12, 2.4, 0.8), body, 1.3, 0, 2.35));                  // right wall (rear) – side door between
+  g.add(mesh(box(2.6, 2.4, 0.12), inner, 0, 0, -2.75));                  // bulkhead to cockpit
+  g.add(mesh(box(2.2, 1.6, 1.6), glass, 0, 0.2, -3.6));                  // cockpit glass
+  g.add(mesh(box(2.6, 0.9, 1.6), body, 0, -0.75, -3.6));
+  for (const sx of [-1, 1]) g.add(mesh(box(0.5, 0.45, 4.2), mat(0x5a4f3a, { roughness: 1 }), sx * 1.0, -0.85, 0.2)); // troop benches
+  const lamp = new THREE.Mesh(box(0.3, 0.06, 0.3), new THREE.MeshBasicMaterial({ color: 0xff3020, toneMapped: false }));
+  lamp.position.set(0, 1.12, 0.6); g.add(lamp);
+  g.add(mesh(box(0.7, 0.7, 7), body, 0, 0.6, 6.2));                      // tail boom
+  g.add(mesh(box(0.15, 2.2, 1.3), body, 0, 1.6, 9.4));                   // tail fin
+  g.add(mesh(box(2.62, 0.3, 0.5), mat(tc), 0, 1.3, 0.5));                // team stripe
   for (const s of [1, -1]) {                                              // skids
-    g.add(mesh(box(0.15, 0.15, 5.6), dark, s * 1.3, -1.75, 0));
-    g.add(mesh(box(0.12, 0.6, 0.12), dark, s * 1.3, -1.4, -1.5));
-    g.add(mesh(box(0.12, 0.6, 0.12), dark, s * 1.3, -1.4, 1.5));
+    g.add(mesh(box(0.15, 0.15, 5.6), dark, s * 1.3, -1.9, 0));
+    g.add(mesh(box(0.12, 0.6, 0.12), dark, s * 1.3, -1.55, -1.5));
+    g.add(mesh(box(0.12, 0.6, 0.12), dark, s * 1.3, -1.55, 1.5));
   }
+  // rear ramp: hinged at the bottom of the open back
+  const ramp = new THREE.Group(); ramp.position.set(0, -1.2, 2.75); g.add(ramp);
+  ramp.add(mesh(box(2.5, 0.12, 2.4), inner, 0, 0, 1.2));
+  for (let i = 0; i < 5; i++) ramp.add(mesh(box(2.4, 0.05, 0.06), dark, 0, 0.08, 0.3 + i * 0.45));
+  ramp.rotation.x = -Math.PI / 2;                                         // closed (vertical)
   const rotor = new THREE.Group(); rotor.position.y = 1.6; g.add(rotor);
   rotor.add(mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.5, 8), dark));
   for (let i = 0; i < 4; i++) { const b = mesh(box(0.35, 0.06, 7.5), dark, 0, 0.25, 0); b.rotation.y = i * Math.PI / 2; b.position.set(Math.sin(i * Math.PI / 2) * 3.7, 0.25, Math.cos(i * Math.PI / 2) * 3.7); rotor.add(b); }
   const disc = new THREE.Mesh(new THREE.CircleGeometry(7.6, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }));
   disc.position.y = 0.28; rotor.add(disc);
-  const tail = new THREE.Group(); tail.position.set(0.45, 1.6, 9.3); g.add(tail);
+  const tail = new THREE.Group(); tail.position.set(0.45, 1.6, 9.5); g.add(tail);
   for (let i = 0; i < 2; i++) { const b = mesh(box(0.05, 1.8, 0.2), dark); b.rotation.x = i * Math.PI / 2; tail.add(b); }
-  g.userData = { rotor, tail };
+  g.userData = { rotor, tail, ramp, lamp };
   g.scale.setScalar(1.15);
   return g;
 }

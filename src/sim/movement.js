@@ -16,9 +16,9 @@ export function movePlayer(world, p, fwd, strafe, jump, dt, speedMul = 1, crouch
   let wz = -cy * fwd - sy * strafe;
   const wl = Math.hypot(wx, wz);
   if (wl > 1) { wx /= wl; wz /= wl; }
-  const speed = RUN_SPEED * speedMul * (p.drop ? 1.3 : 1);   // glide faster while dropping
+  const speed = RUN_SPEED * speedMul * (p.drop === 'chute' ? 1.3 : 1);   // glide faster under the parachute
   const tx = wx * speed, tz = wz * speed;
-  const rate = p.onGround ? 14 : p.drop ? 9 : (wl > 0.01 ? 3 : 0.3);   // full steering from the moment you jump out
+  const rate = p.onGround ? 14 : p.drop === 'chute' ? 9 : p.drop ? 0.4 : (wl > 0.01 ? 3 : 0.3);   // steering only once the chute is open
   const k = Math.min(1, rate * dt);
   p.vx += (tx - p.vx) * k;
   p.vz += (tz - p.vz) * k;
@@ -26,12 +26,8 @@ export function movePlayer(world, p, fwd, strafe, jump, dt, speedMul = 1, crouch
   if (jump && p.onGround) { p.vy = JUMP_V; p.onGround = false; p.jumped = true; }
   p.vy -= GRAVITY * dt;
   if (p.vy < -40) p.vy = -40;
-  if (p.drop) {
-    // helicopter drop: short freefall, then the parachute opens and descent slows (with a little jolt)
-    p.dropFree -= dt;
-    if (p.dropFree > 0 && p.vy < FREEFALL_VY) p.vy += (FREEFALL_VY - p.vy) * Math.min(1, dt * 6); // belly-down drag
-    if (p.dropFree <= 0) { p.vy += GRAVITY * dt; p.vy += (CHUTE_VY - p.vy) * Math.min(1, dt * 4); } // canopy lift + drag
-  }
+  if (p.drop === 'free' && p.vy < FREEFALL_VY) p.vy += (FREEFALL_VY - p.vy) * Math.min(1, dt * 3);   // belly-down drag
+  if (p.drop === 'chute') { p.vy += GRAVITY * dt; p.vy += (CHUTE_VY - p.vy) * Math.min(1, dt * 4); } // canopy lift + drag
 
   const wasGround = p.onGround;
   moveHoriz(world, p, p.vx * dt, 0, H);

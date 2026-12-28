@@ -5,9 +5,10 @@ import { MAP_BY_ID } from '../sim/maps.js';
 import { makePickups } from '../sim/game.js';
 import { movePlayer } from '../sim/movement.js';
 import { WEAPONS, defaultLoadout, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
-import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP, FREEFALL_T } from '../sim/constants.js';
+import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP } from '../sim/constants.js';
+import { dropStep, DROP_CODE, DROP_NAME } from '../sim/drop.js';
 import { P1Controller, HELP, insertionPref } from '../client/input.js';
-import { measure, samplePath } from '../sim/vehicles.js';
+import { measure, samplePath, driveStep, SPEC } from '../sim/vehicles.js';
 
 const INTERP = 0.1;      // seconds of interpolation delay for remote players
 const SEND_HZ = 30;
@@ -95,7 +96,7 @@ export class ClientSession {
         if (!alive && me.alive) me.alive = false;
         continue;
       }
-      p.alive = !!alive; p.wid = w; p.dual = !!(flags & 128); p.drop = !!(flags & 256); p.dropFree = flags & 512 ? 1 : 0; p.riding = !!(flags & 1024);
+      p.alive = !!alive; p.wid = w; p.dual = !!(flags & 128); p.drop = DROP_NAME[(flags >> 11) & 7] || null; p.riding = !!(flags & 1024);
       p.zoom = !!(flags & 1); p.onGround = !!(flags & 2); p.crouch = !!(flags & 4);
       const t = this.time;
       p.protectUntil = flags & 8 ? t + 1 : 0;
@@ -115,13 +116,13 @@ export class ClientSession {
     const forApp = [];
     for (const e of evs) {
       switch (e.type) {
-        case 'shot': if (e.s === this.myId) continue; break;
+        case 'shot': if (e.s === this.myId && !e.src) continue; break;
         case 'join': this.addPlayer(e); break;
         case 'leave': this.players.delete(e.id); break;
         case 'spawn':
           if (e.id === this.myId) {
             Object.assign(me, { x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, yaw: e.yaw, pitch: 0, alive: true, onGround: true, crouch: false,
-              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: !!e.drop, dropFree: FREEFALL_T, gren: 2, camCd: 0,
+              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: e.heli ? 'heli' : null, heli: e.heli || null, dropT: this.time, gren: 2, camCd: 0,
               ride: e.ride ? { ...e.ride, cum: measure(e.ride.path), armor: 1 } : null });
           } else {
             const p = this.players.get(e.id);
@@ -140,7 +141,8 @@ export class ClientSession {
             else { me.weapons[0] = makeWeaponState(e.w); me.cur = 0; me.swapUntil = this.time + 0.3; }
           }
           break;
-        case 'dismount': if (e.id === this.myId) { me.ride = null; Object.assign(me, { x: e.x, y: e.y, z: e.z, vy: 2, onGround: false }); } break;
+        case 'drive': if (e.id === this.myId && me.ride) { me.ride.phase = 'drive'; me.ride.until = e.until; me.vehicle = { kind: e.kind, x: e.x, y: e.y, z: e.z, yaw: e.yaw, speed: 0 }; } break;
+        case 'dismount': if (e.id === this.myId) { me.ride = null; me.vehicle = null; Object.assign(me, { x: e.x, y: e.y, z: e.z, vy: 2, onGround: false }); } break;
         case 'pkup': if (this.pickups[e.i]) this.pickups[e.i].active = e.active; break;
         case 'nukeboom': this.nuke = { team: e.team, at: this.time, done: true }; break;
         case 'over': this.over = true; this.winner = e.winner; if (e.scores) this.teamScores = e.scores; break;
@@ -182,7 +184,18 @@ export class ClientSession {
       // substep movement for stable collisions
       const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
       const speedMul = (me.power.speed > t ? 1.4 : 1) * (inp.zoom ? 0.7 : 1);
-      if (me.ride) {
+      let canShoot = true;
+      if (me.drop) {
+        canShoot = dropStep(this.world, me, inp, t, dt, me.heli, speedMul);
+        if (me.chuteEv) { me.chuteEv = false; this.app.handleEvents([{ type: 'chute', id: me.id }], this, this); }
+      } else if (me.ride && me.ride.phase === 'drive' && me.vehicle) {
+        canShoot = false;
+        driveStep(this.world, this.map, me.vehicle, inp, dt);
+        me.x = me.vehicle.x; me.y = me.vehicle.y + SPEC[me.vehicle.kind].seat; me.z = me.vehicle.z; me.vx = me.vz = 0; me.onGround = true;
+        if (inp.fire && t >= (this.vfT || 0)) { this.vfT = t + (me.vehicle.kind === 'tank' ? 1.6 : 0.1); this.link.send({ t: 'vf', d: forwardFrom(me.yaw, me.pitch).map(v => +v.toFixed(4)) }); }
+        if (inp.bail) this.link.send({ t: 'bail' });
+      } else if (me.ride) {
+        canShoot = false;
         const s = samplePath(me.ride, Math.min(t, me.ride.until));
         me.vx = (s.x - me.x) / Math.max(dt, 1e-3); me.vz = (s.z - me.z) / Math.max(dt, 1e-3);
         me.x = s.x; me.y = s.y + me.ride.seat; me.z = s.z; me.onGround = true;
@@ -190,7 +203,7 @@ export class ClientSession {
       const w = me.weapons[me.cur];
       me.zoom = !!inp.zoom && t >= (me.swapUntil || 0) && !w.reloadUntil;
       const aim = forwardFrom(me.yaw, me.pitch);
-      const res = weaponTick(me, t, inp, aim);
+      const res = canShoot ? weaponTick(me, t, inp, aim) : null;
       if (res) this.fire(res);
       const d = aim.map(v => +v.toFixed(4));
       if (inp.gren) this.link.send({ t: 'g', k: 'gren', d });
@@ -206,7 +219,7 @@ export class ClientSession {
       this.sendT = 1 / SEND_HZ;
       const r2 = v => Math.round(v * 100) / 100;
       this.link.sendU({ t: 'st', sq: me.sq, x: r2(me.x), y: r2(me.y), z: r2(me.z), vx: r2(me.vx), vy: r2(me.vy), vz: r2(me.vz),
-        yaw: r2(me.yaw), pitch: r2(me.pitch), g: me.onGround ? 1 : 0, w: me.weapons[me.cur].id, zm: me.zoom ? 1 : 0, c: me.crouch ? 1 : 0, dr: me.drop ? (me.dropFree > 0 ? 2 : 1) : 0, rt: +this.rtt.toFixed(3) });
+        yaw: r2(me.yaw), pitch: r2(me.pitch), g: me.onGround ? 1 : 0, w: me.weapons[me.cur].id, zm: me.zoom ? 1 : 0, c: me.crouch ? 1 : 0, dr: DROP_CODE[me.drop] || 0, ...(me.vehicle ? { vx: 1, vh: +me.vehicle.yaw.toFixed(3) } : {}), rt: +this.rtt.toFixed(3) });
     }
     this.pingT -= dt;
     if (this.pingT <= 0) {

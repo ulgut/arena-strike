@@ -271,7 +271,8 @@ export class Renderer {
         o.rotation.set(0, ip.yaw, 0);
         const u = o.userData;
         if (!a.chute) { a.chute = makeChute(p.team); o.add(a.chute); if (a.layer != null) a.chute.traverse(x => x.layers.set(a.layer)); }
-        const freefall = p.drop && p.dropFree > 0, chuting = p.drop && !freefall;
+        const freefall = p.drop === 'free' || p.drop === 'exit', chuting = p.drop === 'chute';
+        o.visible = p.drop !== 'heli';
         a.chute.visible = chuting;
         if (chuting) { a.chuteOpen = Math.min(1, (a.chuteOpen || 0) + dt * 3); a.chute.scale.set(a.chuteOpen, 0.3 + a.chuteOpen * 0.7, a.chuteOpen); a.chute.rotation.z = Math.sin(time * 1.7) * 0.08; o.rotation.z = Math.sin(time * 1.7) * 0.05; }
         else a.chuteOpen = 0;
@@ -386,12 +387,24 @@ export class Renderer {
       v.deathT = 0;
       const ip = interp(p, state.alpha ?? 1);
       const eyeY = ip.y + (p.crouch ? CROUCH_EYE : EYE_H);
+      const chase = !!p.ride;
+      if (chase !== v.chase) { v.chase = chase; if (chase) cam.layers.enable(1 + v.i); else cam.layers.disable(1 + v.i); }
       if (v.camY == null || Math.abs(v.camY - eyeY) > 1.5) v.camY = eyeY;
       v.camY += (eyeY - v.camY) * Math.min(1, dt * 14);
       cam.position.set(ip.x, v.camY, ip.z);
+      if (chase) {
+        // orbit camera behind the vehicle, following your mouse look
+        const dist = p.ride.kind === 'tank' ? 10 : 7.5, pitch = Math.min(0.5, p.pitch) - 0.28;
+        const back = new THREE.Vector3(Math.sin(p.yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(p.yaw) * Math.cos(pitch));
+        const want = new THREE.Vector3(ip.x, v.camY + 1.2, ip.z).addScaledVector(back, dist);
+        v.chasePos = v.chasePos ? v.chasePos.lerp(want, Math.min(1, dt * 8)) : want.clone();
+        cam.position.copy(v.chasePos);
+      }
       v.camKick *= Math.exp(-dt * 12);
-      const sh = this.shake * 0.03;
-      cam.rotation.set(p.pitch + v.camKick + (Math.random() - 0.5) * sh, p.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+      const sh = this.shake * 0.03 + (p.drop === 'heli' ? 0.004 : 0);
+      // backflip out of the helicopter
+      const flip = p.drop === 'exit' ? Math.min(1, (time - (p.dropT ?? time)) / 0.7) * Math.PI * 2 : 0;
+      cam.rotation.set(p.pitch + v.camKick + flip + (Math.random() - 0.5) * sh, p.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
     } else {
       v.deathT += dt;
       const k = Math.min(1, v.deathT / 1.2);
@@ -432,7 +445,7 @@ export class Renderer {
       v.gun2.rotation.set(v.kick * 0.25, 0, 0);
     }
     // sniper scope hides the gun; other guns aim down sights
-    v.vmRoot.visible = p.alive && !(def.zoom && v.zoomF > 2.2);
+    v.vmRoot.visible = p.alive && !(def.zoom && v.zoomF > 2.2) && (!p.drop || p.drop === 'chute') && !p.ride;
     v.ads = (v.ads || 0) + ((aiming ? 1 : 0) - (v.ads || 0)) * Math.min(1, dt * 12);   // sniper: rifle comes up to the eye before the scope view
     const speed = Math.hypot(p.vx || 0, p.vz || 0);
     v.bobT += dt * (p.onGround ? speed * 1.3 : 0);
@@ -579,7 +592,8 @@ export class Renderer {
         if (kind === 'B') { o.rotation.z = Math.sin(t * 2.3) * 0.04; o.rotation.x = Math.sin(t * 1.7) * 0.03; o.position.y += Math.sin(t * 2) * 0.004; }
         if (kind === 'J') o.position.y += Math.sin(t * 25) * 0.004;
       }
-      if (kind === 'h') { u.rotor.rotation.y += dt * 28; u.tail.rotation.x += dt * 40; o.rotation.x = Math.max(0, Math.min(0.3, (y - (m.baseY ??= y)) * 0.05)); o.rotation.z = Math.sin(t * 0.9) * 0.04; }
+      if (kind === 'h') { const ro = e[7] ? 0.32 : -Math.PI / 2; u.ramp.rotation.x += (ro - u.ramp.rotation.x) * Math.min(1, dt * 3); u.lamp.material.color.setHex(e[7] ? 0x20ff40 : 0xff3020);
+        u.rotor.rotation.y += dt * 28; u.tail.rotation.x += dt * 40; o.rotation.x = Math.max(0, Math.min(0.3, (y - (m.baseY ??= y)) * 0.05)); o.rotation.z = Math.sin(t * 0.9) * 0.04; }
     }
     for (const [id, m] of this.entMeshes) if (!seen.has(id)) { this.scene.remove(m.obj); this.entMeshes.delete(id); }
   }

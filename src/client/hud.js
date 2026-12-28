@@ -52,7 +52,7 @@ export class Hud {
         <div class="hitm">✕</div>
         <div class="tag">${esc(labels[i] || '')}</div>
         <canvas class="minimap" width="340" height="340"></canvas>
-        <div class="ridebar"></div><div class="powers"></div><div class="crouchind">CROUCHED</div>
+        <div class="ridebar"></div><div class="dropbar"></div><div class="powers"></div><div class="crouchind">CROUCHED</div>
         <div class="streak"></div>
         <div class="center"></div>
         <div class="death hidden"></div>
@@ -65,7 +65,7 @@ export class Hud {
       return {
         pid, el, xhair: q('.xhair'), hitm: q('.hitm'), hp: q('.hpnum'), hpbar: q('.hpbar i'), shbar: q('.shbar i'), shwrap: q('.shbar'),
         wname: q('.wname'), ammo: q('.ammo'), slots: q('.slots'), powers: q('.powers'), streak: q('.streak'), center: q('.center'),
-        mm: q('.minimap'), mmT: 0, ridebar: q('.ridebar'), gadgets: q('.gadgets'), wheel: q('.wheel'), wheelKey: null,
+        mm: q('.minimap'), mmT: 0, ridebar: q('.ridebar'), dropbar: q('.dropbar'), gadgets: q('.gadgets'), wheel: q('.wheel'), wheelKey: null,
         death: q('.death'), vignette: q('.vignette'), scope: q('.scope'), dmgind: q('.dmgind'), prot: q('.prot'),
         hitT: 0, centerT: 0, vigT: 0, last: {},
       };
@@ -208,8 +208,19 @@ export class Hud {
       v.scope.style.display = sk > 0 ? 'block' : 'none';
       v.scope.style.opacity = sk.toFixed(2);
       v.el.classList.toggle('crouched', !!(p.alive && p.crouch));
+      const dp = p.alive ? p.drop : null;
+      set(v, 'dropbar', v.dropbar,
+        dp === 'heli' ? `🚁 <b>IN THE HELICOPTER</b> · ramp opens in <b>${Math.max(0, (p.dropAt ?? state.time) - state.time).toFixed(1)}s</b>` :
+        dp === 'exit' ? '<b class="go">GO! GO! GO!</b>' :
+        dp === 'free' ? `🪂 SKYDIVING · <b>${Math.round(p.agl ?? 0)} m</b><br><span class="big">Press <kbd>SPACE</kbd> to pull your parachute</span>` :
+        dp === 'chute' ? `⬇ ${Math.round(p.agl ?? 0)} m · steer with WASD · you can shoot` : '');
       const rk = p.alive && p.ride ? p.ride.kind : null;
-      set(v, 'ridebar', v.ridebar, rk ? `${INSERTIONS.find(i => i.id === rk).icon} RIDING ${rk.toUpperCase()} · ${rk === 'tank' ? '60% armour · cannon' : '20% armour · mounted MG'} · shoot from the vehicle!` : '');
+      const ico = rk ? INSERTIONS.find(i => i.id === rk).icon : '';
+      const left = p.ride ? Math.max(0, (p.ride.until ?? state.time) - state.time) : 0;
+      set(v, 'ridebar', v.ridebar, !rk ? '' : p.ride.phase === 'drive'
+        ? `${ico} <b>YOU'RE DRIVING THE ${rk.toUpperCase()}</b> · <b>${Math.ceil(left)}s</b><br><kbd>W</kbd><kbd>S</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> steer · click: ${rk === 'tank' ? 'cannon' : 'machine gun'} · <kbd>F</kbd> bail out`
+        : `<span class="cinetitle">${ico} ${rk.toUpperCase()} INSERTION</span><br>rolling to the front · you take the wheel in ${Math.ceil(left)}s`);
+      v.el.classList.toggle('cine', !!(p.alive && (p.drop === 'heli' || p.drop === 'exit' || (p.ride && p.ride.phase === 'auto'))));
       v.prot.classList.toggle('hidden', !(p.alive && p.protectUntil > state.time));
       // death overlay
       if (!p.alive) {

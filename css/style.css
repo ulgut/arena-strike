@@ -169,3 +169,15 @@ button:disabled { opacity: .5; cursor: default; }
 .seg.insert { justify-content: center; margin: 10px 0; }
 .seg.insert .fine { width: 100%; }
 .seg.insert button small { margin-left: 6px; color: #aaa; font-size: 11px; }
+
+.dropbar { position: absolute; top: 60%; width: 100%; text-align: center; color: #bfe4ff; font-size: 16px; letter-spacing: 1px; }
+.dropbar .big { font-size: 22px; color: #fff; }
+.dropbar .go { font-size: 44px; color: #7cff7c; letter-spacing: 6px; }
+
+/* cinematic letterbox */
+.vhud::before, .vhud::after { content: ''; position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .5s ease; z-index: 2; }
+.vhud::before { top: 0; } .vhud::after { bottom: 0; }
+.vhud.cine::before, .vhud.cine::after { height: 11%; }
+.vhud.cine .minimap, .vhud.cine .bottom-left, .vhud.cine .bottom-right, .vhud.cine .xhair, .vhud.cine .streak { opacity: 0; transition: opacity .4s; }
+.cinetitle { font-size: 30px; font-weight: 900; letter-spacing: 6px; color: #fff; }
+.ridebar { top: auto; bottom: 14%; z-index: 3; }

@@ -16,7 +16,8 @@ export class NavGraph {
       const cx = -half + i + 0.5, cz = -half + j + 0.5;
       const cands = new Set([world.floorY]);
       world.query(cx - 0.01, cz - 0.01, cx + 0.01, cz + 0.01, b => {
-        if (cx > b.minX && cx < b.maxX && cz > b.minZ && cz < b.maxZ) cands.add(b.maxY);
+        // inclusive (with a small margin): cell centres that sit exactly on a stair-step edge still get that step's height
+        if (cx >= b.minX - 0.05 && cx <= b.maxX + 0.05 && cz >= b.minZ - 0.05 && cz <= b.maxZ + 0.05) cands.add(b.maxY);
         return false;
       });
       const list = [];

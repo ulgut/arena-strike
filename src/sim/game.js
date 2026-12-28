@@ -1,7 +1,7 @@
 // Authoritative game simulation. Runs in the host's browser (or locally for solo play).
 import {
   TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
-  MAX_HP, DEFAULT_KILL_TARGET, DROP_HEIGHT, FREEFALL_T, DROP_TOWARD_CENTER, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
+  MAX_HP, DEFAULT_KILL_TARGET, DROP_TOWARD_CENTER, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
 } from './constants.js';
 import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
 import { World, rayAABB } from './world.js';
@@ -9,8 +9,9 @@ import { movePlayer } from './movement.js';
 import { NavGraph } from './nav.js';
 import { MAP_BY_ID } from './maps.js';
 import { botUpdate } from './bot.js';
+import { dropStep, makeHeli, DROP_NAME } from './drop.js';
 import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode } from './gadgets.js';
-import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS } from './vehicles.js';
+import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS, vehicleFire } from './vehicles.js';
 
 const navCache = new Map();
 export function getNav(mapId, world) {
@@ -129,10 +130,18 @@ export class Game {
       if (p.ctrl === 'local' || p.ctrl === 'bot') {
         const inp = p.input;
         const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (this.inWater(p) ? 0.72 : 1);
-        if (!p.ride) movePlayer(this.world, p, inp.fwd || 0, inp.strafe || 0, !!inp.jump, dt, speedMul, !!inp.crouch);
+        let canShoot = !p.ride;
+        if (p.ride && p.ride.phase === 'drive' && inp.fire && !this.over) {
+          const v = this.vehicles.find(x => x.id === p.ride.id);
+          if (v) vehicleFire(this, v, p, forwardFrom(p.yaw, p.pitch));
+        }
+        if (p.drop) {
+          canShoot = dropStep(this.world, p, inp, now, dt, this.helis[p.id], speedMul);
+          if (p.chuteEv) { p.chuteEv = false; this.events.push({ type: 'chute', id: p.id }); }
+        } else if (!p.ride) movePlayer(this.world, p, inp.fwd || 0, inp.strafe || 0, !!inp.jump, dt, speedMul, !!inp.crouch);
         const w = p.weapons[p.cur];
         p.zoom = !!inp.zoom && now >= (p.swapUntil || 0) && !w.reloadUntil;
-        if (!this.over) {
+        if (!this.over && canShoot) {
           let aim = forwardFrom(p.yaw, p.pitch);
           if (p.aimAssist) aim = this.assistAim(p, aim);
           const res = weaponTick(p, now, inp, aim);
@@ -148,7 +157,7 @@ export class Game {
       if (p.hp < p.maxHp && now - p.lastHurt > REGEN_DELAY) p.hp = Math.min(p.maxHp, p.hp + REGEN_RATE * dt);
       if (!this.over) this.checkPickups(p);
     }
-    for (const p of this.players.values()) if (p.landed) { p.landed = false; this.events.push({ type: 'land', id: p.id, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) }); }
+    for (const p of this.players.values()) if (p.landed) { p.landed = false; p.protectUntil = Math.min(p.protectUntil, this.time + 1.5); this.events.push({ type: 'land', id: p.id, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) }); }
     stepGadgets(this, dt);
     stepVehicles(this, dt);
     if (this.timers && this.timers.length) {
@@ -368,33 +377,27 @@ export class Game {
       const score = minD - (occupied ? 1000 : 0) - (seen ? 40 : 0) + Math.random() * 6;
       if (score > bestScore) { bestScore = score; best = { x: s.x + (Math.random() - 0.5) * 3, y, z: s.z + (Math.random() - 0.5) * 3, src: s }; }
     }
-    // helicopter drop: fly out from the base toward the middle of the map and drop there (spread out),
-    // unless this player is taking a ground/boat vehicle (then they start at the base point)
+    // helicopter insertion: drop point is out toward the middle of the map (spread out). The heli flies
+    // in from the base side; the player rides inside, jumps out the back, skydives, then pulls the chute.
     const wantsHeli = (p.isBot ? true : (p.insertion || 'heli') === 'heli');
+    const zone = zones.find(zz => this.map.spawns[zz].includes(best.src)) ?? zones[0];
+    const baseX = best.x, baseZ = best.z;
     if (wantsHeli) {
       const k = DROP_TOWARD_CENTER;
       for (let tries = 0; tries < 8; tries++) {
-        const jx = (Math.random() - 0.5) * 22, jz = (Math.random() - 0.5) * 22;
+        const jx = (Math.random() - 0.5) * 30, jz = (Math.random() - 0.5) * 30;
         const dx = best.x * (1 - k) + jx, dz = best.z * (1 - k) + jz;
-        const gy = this.world.groundBelow(dx, 100, dz);
+        const gy = this.world.groundBelow(dx, 200, dz);
         if (!this.world.collide(dx, gy + 0.05, dz)) { best = { ...best, x: dx, y: gy, z: dz }; break; }
       }
     }
-    let dropY = best.y + DROP_HEIGHT;
-    while (dropY > best.y + 4 && this.world.collide(best.x, dropY, best.z)) dropY -= 2;
-    for (let y = best.y + 2; y < dropY; y += 1) if (this.world.collide(best.x, y, best.z)) { dropY = best.y; break; }
-    const zone = zones.find(zz => this.map.spawns[zz].includes(best.src)) ?? zones[0];
-    const zs = this.map.spawns[zone];
-    const hx = zs.reduce((a, s) => a + s.x, 0) / zs.length, hz = zs.reduce((a, s) => a + s.z, 0) / zs.length;
-    const heli = this.helis[zone] || (this.helis[zone] = { id: 'h' + zone, team: p.team, t0: this.time });
-    Object.assign(heli, { x: best.x, z: best.z, y: dropY + 4, team: p.team, until: this.time + 5, yaw: Math.atan2(hx, hz) });
-    if (this.time - heli.t0 > 30 || heli.gone) { heli.t0 = this.time; heli.gone = false; }
-    const dropping = dropY > best.y + 4;
+    const dropping = wantsHeli;
+    if (dropping) this.helis[p.id] = makeHeli('h' + p.id + '_' + ((p.sq || 0) + 1), p.team, best.x, best.z, best.y, baseX, baseZ, this.time);
     Object.assign(p, {
-      x: best.x, y: dropping ? dropY : best.y, z: best.z, vx: 0, vy: 0, vz: 0, onGround: !dropping,
-      drop: dropping, dropFree: FREEFALL_T, landed: false,
-      yaw: Math.atan2(best.x, best.z), pitch: 0,
-      hp: p.maxHp, shield: 0, alive: true, protectUntil: this.time + SPAWN_PROTECT + (dropping ? 6 : 0),
+      x: best.x, y: best.y, z: best.z, vx: 0, vy: 0, vz: 0, onGround: !dropping,
+      drop: dropping ? 'heli' : null, dropT: this.time, landed: false, chuteAGL: p.isBot ? 20 + Math.random() * 35 : null,
+      yaw: dropping ? this.helis[p.id].yaw + Math.PI : Math.atan2(best.x, best.z), pitch: 0,   // in the heli you face the rear ramp
+      hp: p.maxHp, shield: 0, alive: true, protectUntil: this.time + SPAWN_PROTECT + (dropping ? 20 : 0),
       cur: 0, swapUntil: 0, lastHurt: -99, hist: [], crouch: false, sq: (p.sq || 0) + 1,
     });
     p.weapons = p.isBot ? botLoadout() : defaultLoadout();
@@ -404,7 +407,9 @@ export class Game {
     if (ins !== 'heli' && startRide(this, p, ins, zone)) p.protectUntil = p.ride.until + 1;
     if (p.bot) p.bot.reset();
     const v = p.ride && this.vehicles.find(x => x.id === p.ride.id);
+    const hh = p.drop === 'heli' ? this.helis[p.id] : null;
     this.events.push({ type: 'spawn', id: p.id, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: p.yaw, sq: p.sq, pu: p.protectUntil, drop: p.drop ? 1 : 0,
+      heli: hh ? { ...hh } : null,
       ride: v ? { v: v.id, kind: v.kind, path: v.path.map(q => q.map(n => +n.toFixed(2))), t0: v.t0, dur: v.dur, seat: v.spec.seat, until: p.ride.until } : null });
   }
 
@@ -437,7 +442,15 @@ export class Game {
   applyRemoteState(id, s) {
     const p = this.players.get(id);
     if (!p || p.ctrl !== 'remote' || !p.alive || (s.sq != null && s.sq !== p.sq)) return;
-    if (p.ride) { p.yaw = s.yaw; p.pitch = s.pitch; p.zoom = !!s.zm; return; }  // host drives riders
+    if (p.ride) {
+      p.yaw = s.yaw; p.pitch = s.pitch; p.zoom = false;
+      const v = this.vehicles.find(x => x.id === p.ride.id);
+      if (v && v.phase === 'drive' && s.vx != null) {  // the client drives its own vehicle
+        if (Math.hypot(s.x - v.x, s.z - v.z) < 15) { v.x = s.x; v.z = s.z; v.y = s.y - v.spec.seat; }
+        if (s.vh != null) v.yaw = s.vh;
+      }
+      return;
+    }
     // light sanity: ignore absurd teleports (except shortly after spawn)
     const jump = Math.hypot(s.x - p.x, s.z - p.z);
     if (jump > 12 && this.time - (p.protectUntil - SPAWN_PROTECT) > 1) return;
@@ -445,7 +458,7 @@ export class Game {
     p.yaw = s.yaw; p.pitch = s.pitch; p.onGround = !!s.g;
     p.zoom = !!s.zm;
     p.crouch = !!s.c;
-    p.drop = !!s.dr; p.dropFree = s.dr === 2 ? 1 : 0;
+    p.drop = DROP_NAME[s.dr | 0] || null;
     if (s.w && WEAPONS[s.w]) {
       if (p.weapons[p.cur].id !== s.w) {
         const idx = p.weapons.findIndex(w => w.id === s.w);
@@ -469,6 +482,15 @@ export class Game {
     if (!o || Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) > 3) o = eye;
     this.fireShot(p, o, pellets, msg.w, (p.rtt || 0) / 2 + 0.1);
   }
+
+  remoteVehicleFire(id, m) {
+    const p = this.players.get(id);
+    if (!p || !p.ride || p.ride.phase !== 'drive' || !Array.isArray(m.d)) return;
+    const v = this.vehicles.find(x => x.id === p.ride.id);
+    const l = Math.hypot(m.d[0], m.d[1], m.d[2]) || 1;
+    if (v) vehicleFire(this, v, p, [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
+  }
+  remoteBail(id) { const p = this.players.get(id); if (p) p.input = { ...(p.input || {}), bail: true }; }
 
   remoteGadget(id, m) {
     const p = this.players.get(id);

@@ -100,9 +100,9 @@ function loop(t) {
     // local drop-in feedback: wind during freefall, chute pop
     for (const id of session.localIds) {
       const p = st.players.get(id); if (!p) continue;
-      if (p.drop && p.dropFree > 0 && !p._wind) { p._wind = true; sfx('wind'); }
-      if (p.drop && p.dropFree <= 0 && !p._chute) { p._chute = true; sfx('chute'); }
-      if (!p.drop) { p._wind = p._chute = false; }
+      if (p.drop === 'heli' && !p._heli) { p._heli = true; sfx('chopper'); }
+      if (p.drop === 'free' && !p._wind) { p._wind = true; sfx('wind'); }
+      if (!p.drop) { p._wind = p._heli = false; }
     }
     const tab = input.k('Tab') && !st.over;
     if (tab !== hud._tab) { hud._tab = tab; hud.showScoreboard(st, tab); }
@@ -290,7 +290,7 @@ function handleEvents(evs, st, sess) {
       case 'cmd': { const me = sess.localIds.map(id => st.players.get(id)).find(Boolean); if (me && me.team === ev.team) { hud.addComms(st, ev); sfx('comms'); } break; }
       case 'emote': renderer.emote(ev.id, ev.e); if (sess.isLocal(ev.id)) hud.message(ev.id, `<span style="font-size:42px">${(EMOTES.find(x => x.id === ev.e) || {}).icon || ''}</span>`, 1.5); break;
       case 'land': renderer.dust(ev.x, ev.y, ev.z); if (sess.isLocal(ev.id)) sfx('land'); break;
-      case 'spawn': if (sess.isLocal(ev.id) && ev.drop) hud.message(ev.id, '<span style="color:#7cf">⬇ DROPPING IN</span><small>steer with WASD · you can shoot on the way down</small>', 3); break;
+      case 'chute': { const p = st.players.get(ev.id); if (p) sfx('chute', sess.isLocal(ev.id) ? {} : renderer.audioAt(p.x, p.z, st)); break; }
       case 'over':
         setTimeout(() => showEnd(st, sess), 2200);
         for (const id of sess.localIds) hud.message(id, `<span style="color:${TEAMS[ev.winner].css}">${TEAMS[ev.winner].name.toUpperCase()} WINS</span>`, 3);

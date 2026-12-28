@@ -1,5 +1,6 @@
 // Host session: runs the authoritative Game in this browser, relays state to every connected player.
 import { Game } from '../sim/game.js';
+import { DROP_CODE } from '../sim/drop.js';
 import { P1Controller, HELP, latch, insertionPref } from '../client/input.js';
 
 const SNAP_HZ = 20;
@@ -7,7 +8,7 @@ const r2 = v => Math.round(v * 100) / 100;
 
 export function packPlayer(p, now) {
   const flags = (p.zoom ? 1 : 0) | (p.onGround ? 2 : 0) | (p.crouch ? 4 : 0) | (p.protectUntil > now ? 8 : 0) |
-    (p.power.speed > now ? 16 : 0) | (p.power.damage > now ? 32 : 0) | (p.power.rapid > now ? 64 : 0) | (p.dual ? 128 : 0) | (p.drop ? 256 : 0) | (p.drop && p.dropFree > 0 ? 512 : 0) | (p.ride ? 1024 : 0);
+    (p.power.speed > now ? 16 : 0) | (p.power.damage > now ? 32 : 0) | (p.power.rapid > now ? 64 : 0) | (p.dual ? 128 : 0) | (p.ride ? 1024 : 0) | ((DROP_CODE[p.drop] || 0) << 11);
   return [p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), Math.ceil(p.hp), Math.ceil(p.shield), p.alive ? 1 : 0,
     p.weapons[p.cur].id, flags, p.kills, p.deaths, p.streak, p.bestStreak, r2(p.vx), r2(p.vz), p.maxHp];
 }
@@ -75,6 +76,8 @@ export class HostSession {
       case 'cmd': g.command(g.players.get(id), String(m.c), Array.isArray(m.d) ? m.d : null); break;
       case 'emote': g.emote(g.players.get(id), String(m.e)); break;
       case 'ins': g.setInsertion(id, String(m.k)); break;
+      case 'vf': g.remoteVehicleFire(id, m); break;
+      case 'bail': g.remoteBail(id); break;
     }
   }
 

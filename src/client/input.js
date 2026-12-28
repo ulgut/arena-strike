@@ -5,7 +5,7 @@ import { INSERTIONS } from '../sim/vehicles.js';
 
 export function insertionPref() { const v = localStorage.getItem('fpsg1.ins'); return INSERTIONS.some(i => i.id === v) ? v : 'heli'; }
 
-export const HELP = 'WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift/C crouch · R reload · Q switch · G grenade · V camera · hold T commands · hold B emotes · Tab scores';
+export const HELP = 'In vehicles: W/S drive · A/D steer · click fire · F bail out. On foot: WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift/C crouch · R reload · Q switch · G grenade · V camera · hold T commands · hold B emotes · Tab scores';
 
 
 const GAME_KEYS = new Set(['KeyG', 'KeyV', 'KeyT', 'KeyB', 'KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
@@ -152,7 +152,8 @@ export class P1Controller {
       inp.strafe = (I.k('KeyD') ? 1 : 0) - (I.k('KeyA') ? 1 : 0);
       inp.jump = I.k('Space');
       const trackpadFire = mode === 'trackpad' && this.ads && I.mouse.b2 && !this.b2Aims;
-      inp.fire = I.mouse.b0 || I.k('KeyF') || trackpadFire;
+      inp.fire = I.mouse.b0 || (!p.ride && I.k('KeyF')) || trackpadFire;
+      inp.bail = !!p.ride && I.tap('KeyF');
       inp.reload = I.k('KeyR');
       inp.swap = I.k('KeyQ') || I.mouse.wheel !== 0;
       if (I.k('Digit1') && p.cur !== 0) inp.swap = true;

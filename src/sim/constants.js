@@ -15,10 +15,8 @@ export const MANTLE_H = 1.0;         // while airborne, ledges up to this far ab
 export const RESPAWN_TIME = 3.5;
 export const SPAWN_PROTECT = 2.0;
 // Helicopter drop-in spawns: freefall for a moment, then a parachute you can steer (and shoot from).
-export const DROP_HEIGHT = 42;
-export const FREEFALL_T = 1.6;
-export const FREEFALL_VY = -14;      // skydiving terminal velocity (slow enough to look around and aim)
-export const CHUTE_VY = -3.5;
+export const FREEFALL_VY = -22;      // skydiving terminal velocity
+export const CHUTE_VY = -4.5;
 export const DROP_TOWARD_CENTER = 0.65; // drop point: this far from your base toward the map centre
 export const REGEN_DELAY = 5;
 export const REGEN_RATE = 14;         // hp per second

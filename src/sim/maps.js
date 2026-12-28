@@ -369,5 +369,19 @@ function neon() {
   };
 }
 
-export const MAPS = [foundry(), canyon(), neon()];
+// Maps are authored at 1x and scaled up horizontally (heights unchanged, so stairs/jumps/cover still work).
+// Bigger arenas give room for vehicles and helicopter drops.
+export const MAP_SCALE = 1.5;
+function scaleMap(m, k = MAP_SCALE) {
+  const sx = v => +(v * k).toFixed(3);
+  m.size = m.size * k;
+  m.boxes = m.boxes.map(b => ({ ...b, minX: sx(b.minX), maxX: sx(b.maxX), minZ: sx(b.minZ), maxZ: sx(b.maxZ) }));
+  m.spawns = m.spawns.map(zone => zone.map(s => ({ ...s, x: sx(s.x), z: sx(s.z) })));
+  m.pickups = m.pickups.map(p => ({ ...p, x: sx(p.x), z: sx(p.z) }));
+  if (m.water) m.water = m.water.map(w => ({ ...w, minX: sx(w.minX), maxX: sx(w.maxX), minZ: sx(w.minZ), maxZ: sx(w.maxZ), routes: w.routes.map(r => r.map(([x, z]) => [sx(x), sx(z)])) }));
+  m.theme = { ...m.theme, fogNear: m.theme.fogNear * k, fogFar: m.theme.fogFar * k };
+  return m;
+}
+
+export const MAPS = [foundry(), canyon(), neon()].map(m => scaleMap(m));
 export const MAP_BY_ID = Object.fromEntries(MAPS.map(m => [m.id, m]));
