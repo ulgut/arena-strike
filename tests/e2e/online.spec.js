@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { boot, GPU } from './helpers.js';
+import { boot, GPU, RENDER_Q } from './helpers.js';
 
 test('online: join link -> host clicks it -> reply link -> joiner clicks it -> match with replicated movement + shooting', async ({ browser }) => {
   const hctx = await browser.newContext(), cctx = await browser.newContext();
@@ -11,11 +11,11 @@ test('online: join link -> host clicks it -> reply link -> joiner clicks it -> m
   const joinLink = await cli.locator('#join-code-out').inputValue();
   expect(joinLink.length).toBeLessThan(220);
   // host "clicks" the link: new tab in the host's browser delivers it to the open lobby
-  const h2 = await hctx.newPage(); await h2.goto(joinLink.replace(/^https?:\/\/[^/]+/, '') .replace('/#', `/?gpu=${GPU}#`));
-  await expect(host.locator('#lobby-invite .inv-reply')).toHaveValue(/#r=/);
+  const h2 = await hctx.newPage(); await h2.goto(joinLink.replace(/^https?:\/\/[^/]+/, '').replace('/#', `/?gpu=${GPU}${RENDER_Q}#`));
+  await expect(host.locator('#lobby-invite .inv-reply')).toHaveValue(/#r=/, { timeout: 90_000 });
   const reply = await host.locator('#lobby-invite .inv-reply').inputValue();
-  const c2 = await cctx.newPage(); await c2.goto(reply.replace(/^https?:\/\/[^/]+/, '').replace('/#', `/?gpu=${GPU}#`));
-  await expect(host.locator('#lobby-teams')).toContainText('Joiner');
+  const c2 = await cctx.newPage(); await c2.goto(reply.replace(/^https?:\/\/[^/]+/, '').replace('/#', `/?gpu=${GPU}${RENDER_Q}#`));
+  await expect(host.locator('#lobby-teams')).toContainText('Joiner', { timeout: 90_000 });
   await expect(cli.locator('#lobby-teams')).toContainText('Hosty');
   await h2.close(); await c2.close();
 

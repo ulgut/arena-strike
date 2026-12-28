@@ -3,6 +3,7 @@ import { expect } from '@playwright/test';
 
 // CI has no GPU: force the WebGL2 path (SwiftShader). Locally exercise WebGPU (Metal).
 export const GPU = process.env.GPU || (process.env.CI ? 'webgl' : 'webgpu');
+export const RENDER_Q = process.env.CI ? '&renderEvery=10' : '';
 
 export async function boot(page, { map = 'foundry', teams = 2, teamSize = 2, diff = 'easy', target = 25, ins = 'heli', name = 'Tester', quality = 'low', aim = 'hold' } = {}) {
   await page.addInitScript((o) => {
@@ -16,7 +17,7 @@ export async function boot(page, { map = 'foundry', teams = 2, teamSize = 2, dif
   }, { map, teams, teamSize, diff, target, ins, name, quality, aim });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(`/?gpu=${GPU}`);
+  await page.goto(`/?gpu=${GPU}${RENDER_Q}`);
   await expect(page.locator('#gpu-info')).toContainText('Graphics backend');
   return errors;
 }

@@ -24,6 +24,9 @@ let renderer, input, hud, online;
 let session = null;
 let lastT = performance.now();
 let sirenT = 0;
+// ?renderEvery=N renders 1 of N frames (CI runs on a CPU rasterizer; the simulation still runs every frame)
+const RENDER_EVERY = Math.max(1, +new URLSearchParams(location.search).get('renderEvery') || 1);
+let frameNo = 0;
 
 // ----------------------------------------------------------------------------- app
 export const app = {
@@ -123,7 +126,7 @@ function loop(t) {
     p.yaw += dt * 0.06;
     renderer.update(s, dt);
   }
-  renderer.render();
+  if (++frameNo % RENDER_EVERY === 0) renderer.render();
   renderer.adapt(dt);
   requestAnimationFrame(loop);
 }

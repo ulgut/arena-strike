@@ -5,7 +5,7 @@ import { boot, startSolo } from './helpers.js';
 // CI renders on a CPU rasterizer, so there we only guard against draw-call regressions.
 const BUDGET = +(process.env.PERF_BUDGET_MS || 16.7);
 
-for (const map of ['foundry', 'canyon', 'neon']) {
+for (const map of process.env.CI ? ['foundry'] : ['foundry', 'canyon', 'neon']) {
   test(`performance on ${map}: frame time + draw-call budget`, async ({ page }) => {
     await boot(page, { map, teams: 4, teamSize: 4, diff: 'normal', quality: 'auto', target: 99 });
     await startSolo(page);

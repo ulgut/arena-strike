@@ -32,6 +32,8 @@ test('mobile landscape: touch controls move, look, fire and pull the parachute; 
   expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeGreaterThan(1);
   expect(Math.abs(b.yaw - a.yaw)).toBeGreaterThan(0.1);
   expect(b.mag).toBeLessThan(30);
+  await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
+  await page.waitForTimeout(300);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('#rotate')).toBeVisible();
   expect(errors).toEqual([]);
