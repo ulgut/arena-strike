@@ -177,13 +177,18 @@ export function setSoldierGun(s, id) {
 // ---------------------------------------------------------------- pickups
 export function makePickup(pk) {
   const g = new THREE.Group();
-  const ringColor = pk.kind === 'health' ? 0x44ff88 : 0xffc040;
+  const POWER = { damage: 0xff3b3b, speed: 0x3bd8ff, health: 0x3bff7a };
+  const ringColor = pk.kind === 'health' ? 0x44ff88 : pk.kind === 'power' ? POWER[pk.p] : 0xffc040;
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.12, 20), mat(0x30343a, { metalness: 0.6 }));
   base.position.y = 0.06; base.receiveShadow = true; g.add(base);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 6, 28).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: ringColor }));
   ring.position.y = 0.13; g.add(ring);
   const item = new THREE.Group(); item.position.y = 0.9; g.add(item);
-  if (pk.kind === 'health') {
+  if (pk.kind === 'power') {
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 1), new THREE.MeshBasicMaterial({ color: ringColor, toneMapped: false }));
+    const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 1), new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.25, wireframe: true, toneMapped: false }));
+    item.add(core); item.add(shell);
+  } else if (pk.kind === 'health') {
     item.add(mesh(box(0.5, 0.5, 0.5), mat(0xf4f4f4)));
     const red = mat(0xe02424, { emissive: 0x600000 });
     item.add(mesh(box(0.52, 0.14, 0.36), red)); item.add(mesh(box(0.52, 0.36, 0.14), red));

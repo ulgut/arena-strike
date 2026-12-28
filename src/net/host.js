@@ -100,7 +100,7 @@ export class HostSession {
       for (const [id, link] of this.links) {
         const q = g.players.get(id);
         const meInfo = q ? { pw: [q.power.speed, q.power.damage, q.power.rapid].map(v => +v.toFixed(2)), ra: +q.respawnAt.toFixed(2), kb: q.killedBy || null, pu: +q.protectUntil.toFixed(2), sq: q.sq,
-          gd: [q.gren || 0, +(q.grenRegen || 0).toFixed(1), +(q.camCd || 0).toFixed(1), +(q.xrayUntil || 0).toFixed(2), +(q.xrayCd || 0).toFixed(1)], rv: [...g.revealed[q.team]], du: q.dual ? 1 : 0 } : null;
+          gd: [q.gren || 0, +(q.grenRegen || 0).toFixed(1), +(q.camCd || 0).toFixed(1), +(q.xrayUntil || 0).toFixed(2), +(q.xrayCd || 0).toFixed(1), q.medkits || 0, +(q.healUntil || 0).toFixed(2)], rv: [...g.revealed[q.team]], du: q.dual ? 1 : 0 } : null;
         link.sendU({ ...base, me: meInfo });
       }
     }

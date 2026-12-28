@@ -1,7 +1,7 @@
 // Authoritative game simulation. Runs in the host's browser (or locally for solo play).
 import {
   TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
-  MAX_HP, DEFAULT_KILL_TARGET, DROP_TOWARD_CENTER, SPRINT_SPEED, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
+  MAX_HP, DEFAULT_KILL_TARGET, DROP_TOWARD_CENTER, SPRINT_SPEED, MEDKIT_MAX, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
 } from './constants.js';
 import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
 import { World, rayAABB } from './world.js';
@@ -153,6 +153,7 @@ export class Game {
           if (inp.gren) { useGadget(this, p, 'gren', inp.throwDir || aim); inp.gren = false; }
           if (inp.cam) { useGadget(this, p, 'cam', forwardFrom(p.yaw, p.pitch)); inp.cam = false; }
           if (inp.xray) { useGadget(this, p, 'xray'); inp.xray = false; }
+          if (inp.med) { useGadget(this, p, 'med'); inp.med = false; }
           if (inp.cmd) { this.command(p, inp.cmd, forwardFrom(p.yaw, p.pitch)); inp.cmd = null; }
           if (inp.emote) { this.emote(p, inp.emote); inp.emote = null; }
         }
@@ -352,12 +353,14 @@ export class Game {
 
   later(dt, fn) { (this.timers || (this.timers = [])).push({ at: this.time + dt, fn }); }
 
+  healthSurge(p) { p.hp = p.maxHp; p.lastHurt = -99; p.medkits = Math.min(MEDKIT_MAX, (p.medkits || 0) + 1); }
+
   grantPower(p, r) {
     const t = this.time;
     if (r.kind === 'speed') p.power.speed = t + r.dur;
     else if (r.kind === 'damage') p.power.damage = t + r.dur;
     else if (r.kind === 'rapid') p.power.rapid = t + r.dur;
-    else if (r.kind === 'shield') p.shield = Math.min(200, p.shield + r.amount);
+    else if (r.kind === 'health') this.healthSurge(p);
     else streakReward(this, p, r.kind);
     this.events.push({ type: 'power', id: p.id, kind: r.kind, label: r.label, streak: r.streak });
   }
@@ -422,8 +425,13 @@ export class Game {
       if (!pk.active) continue;
       if (Math.abs(p.x - pk.x) > 1.3 || Math.abs(p.z - pk.z) > 1.3 || Math.abs(p.y - pk.y) > 1.6) continue;
       if (pk.kind === 'health') {
-        if (p.hp >= p.maxHp) continue;
-        p.hp = Math.min(p.maxHp, p.hp + 50);
+        if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 50);
+        else if ((p.medkits || 0) < MEDKIT_MAX) p.medkits = (p.medkits || 0) + 1;
+        else continue;
+      } else if (pk.kind === 'power') {
+        if (pk.p === 'damage') p.power.damage = this.time + 15;
+        else if (pk.p === 'speed') p.power.speed = this.time + 15;
+        else this.healthSurge(p);
       } else {
         const has = p.weapons.findIndex(w => w.id === pk.w);
         if (has >= 0) {
@@ -436,8 +444,8 @@ export class Game {
         }
       }
       pk.active = false;
-      pk.respawnAt = this.time + (pk.kind === 'health' ? 15 : 20);
-      this.events.push({ type: 'pickup', id: p.id, i: pk.i, kind: pk.kind, w: pk.w });
+      pk.respawnAt = this.time + (pk.kind === 'health' ? 15 : pk.kind === 'power' ? 35 : 20);
+      this.events.push({ type: 'pickup', id: p.id, i: pk.i, kind: pk.kind, w: pk.w, p: pk.p });
       this.events.push({ type: 'pkup', i: pk.i, active: false });
     }
   }
@@ -500,7 +508,7 @@ export class Game {
     const p = this.players.get(id);
     if (!p || !Array.isArray(m.d)) return;
     const l = Math.hypot(m.d[0], m.d[1], m.d[2]) || 1;
-    useGadget(this, p, ['cam', 'xray'].includes(m.k) ? m.k : 'gren', [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
+    useGadget(this, p, ['cam', 'xray', 'med'].includes(m.k) ? m.k : 'gren', [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
   }
 
   drainEvents() { const e = this.events; this.events = []; return e; }

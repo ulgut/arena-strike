@@ -1,6 +1,6 @@
 // Gadgets (grenades, security cameras) + kill-streak tech (recon UAV, attack drones, jet airstrikes, nukes).
 // Pure simulation: runs on the host / locally; clients get entities + events over the network.
-import { EYE_H, CROUCH_EYE } from './constants.js';
+import { EYE_H, CROUCH_EYE, MEDKIT_MAX, MEDKIT_HEAL, MEDKIT_TIME } from './constants.js';
 import { WEAPONS } from './weapons.js';
 import { heliPos } from './drop.js';
 
@@ -17,7 +17,7 @@ export function initGadgets(g) {
   g.entSeq = 1; g.revealT = 0;
 }
 
-export function resetPlayerGadgets(p) { p.gren = GREN_MAX; p.grenRegen = 0; p.camCd = 0; p.grenCd = 0; p.xrayUntil = 0; p.xrayCd = p.xrayCd || 0; }
+export function resetPlayerGadgets(p) { p.medkits = Math.max(1, Math.min(MEDKIT_MAX, p.medkits || 0)); p.healUntil = 0; p.gren = GREN_MAX; p.grenRegen = 0; p.camCd = 0; p.grenCd = 0; p.xrayUntil = 0; p.xrayCd = p.xrayCd || 0; }
 
 const eyeOf = p => [p.x, p.y + (p.crouch ? CROUCH_EYE : EYE_H), p.z];
 
@@ -36,6 +36,12 @@ export function useGadget(g, p, kind, dir, origin) {
       vx: dir[0] * GREN_SPEED + (p.vx || 0) * 0.5, vy: (dir[1] + up) * GREN_SPEED, vz: dir[2] * GREN_SPEED + (p.vz || 0) * 0.5,
       fuse: now + GREN_FUSE });
     g.events.push({ type: 'throw', id: p.id });
+    return true;
+  }
+  if (kind === 'med') {
+    if ((p.medkits || 0) <= 0 || p.hp >= p.maxHp || now < (p.healUntil || 0)) return false;
+    p.medkits--; p.healUntil = now + MEDKIT_TIME; p.healRate = MEDKIT_HEAL / MEDKIT_TIME;
+    g.events.push({ type: 'medkit', id: p.id });
     return true;
   }
   if (kind === 'xray') {
@@ -133,8 +139,9 @@ export function explode(g, x, y, z, r, dmg, owner, wid) {
 // ------------------------------------------------------------------ per-tick update
 export function stepGadgets(g, dt) {
   const now = g.time, w = g.world;
-  // grenade regen
+  // grenade regen + medkit healing over time
   for (const p of g.players.values()) {
+    if (p.alive && p.healUntil > now) p.hp = Math.min(p.maxHp, p.hp + p.healRate * dt);
     if (p.grenRegen && now >= p.grenRegen) { p.gren = Math.min(GREN_MAX, (p.gren || 0) + 1); p.grenRegen = p.gren < GREN_MAX ? now + GREN_REGEN : 0; }
   }
   // grenades: ballistic + bounces

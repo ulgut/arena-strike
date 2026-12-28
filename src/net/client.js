@@ -105,7 +105,7 @@ export class ClientSession {
     if (m.me) {
       me.power = { speed: m.me.pw[0], damage: m.me.pw[1], rapid: m.me.pw[2] };
       me.respawnAt = m.me.ra; me.killedBy = m.me.kb; me.protectUntil = m.me.pu;
-      [me.gren, me.grenRegen, me.camCd, me.xrayUntil, me.xrayCd] = m.me.gd || [0, 0, 0, 0, 0];
+      [me.gren, me.grenRegen, me.camCd, me.xrayUntil, me.xrayCd, me.medkits, me.healUntil] = m.me.gd || [0, 0, 0, 0, 0, 0, 0];
       this.rv = new Set(m.me.rv || []);
       me.dual = !!m.me.du;
     }
@@ -211,6 +211,7 @@ export class ClientSession {
       if (inp.gren) this.link.send({ t: 'g', k: 'gren', d });
       if (inp.cam) this.link.send({ t: 'g', k: 'cam', d });
       if (inp.xray) this.link.send({ t: 'g', k: 'xray', d });
+      if (inp.med) this.link.send({ t: 'g', k: 'med', d });
     } else { me.vx = me.vz = 0; me.zoom = false; }
     if (inp.cmd) this.link.send({ t: 'cmd', c: inp.cmd, d: forwardFrom(me.yaw, me.pitch) });
     if (inp.emote) this.link.send({ t: 'emote', e: inp.emote });

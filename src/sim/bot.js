@@ -256,6 +256,7 @@ class BotBrain {
       }
     }
     if (!(tgt && this.visible) && this.path && input.fwd > 0.6) input.sprint = true;
+    if ((!(tgt && this.visible) || now < this.retreatUntil) && p.hp < p.maxHp * 0.5 && p.medkits > 0) input.med = true;
     if (!(tgt && this.visible) && w.mag < WEAPONS[w.id].mag * 0.5) input.reload = true;
     if (!(tgt && this.visible) && p.cur !== 0 && p.weapons[0].mag > 0) input.swap = !p.swapHeld;
 

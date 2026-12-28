@@ -17,7 +17,7 @@ for (const map of process.env.CI ? ['foundry'] : ['foundry', 'canyon', 'neon']) 
     }, process.env.CI ? 20 : 120);
     console.log(map, JSON.stringify(r));
     expect(r.players).toBe(16);
-    expect(r.meshes).toBeLessThan(450);
+    expect(r.meshes).toBeLessThan(500);
     if (!process.env.CI) expect(r.msPerFrame).toBeLessThan(BUDGET);
   });
 }

@@ -284,7 +284,7 @@ function handleEvents(evs, st, sess) {
         if (sess.isLocal(ev.id)) { hud.message(ev.id, `<span style="color:#ffd27a">${ev.streak} KILL STREAK</span><small>${ev.label}</small>`, 3); sfx('power'); }
         break;
       case 'pickup':
-        if (sess.isLocal(ev.id)) { sfx('pickup'); hud.message(ev.id, ev.kind === 'health' ? '<small>+50 HEALTH</small>' : `<small>PICKED UP ${ev.w.toUpperCase()}</small>`, 1.2); }
+        if (sess.isLocal(ev.id)) { sfx(ev.kind === 'power' ? 'power' : 'pickup'); hud.message(ev.id, ev.kind === 'health' ? '<small>+HEALTH / +MEDKIT</small>' : ev.kind === 'power' ? `<span style="color:${{ damage: '#ff5a5a', speed: '#5ad8ff', health: '#5aff8a' }[ev.p]}">${{ damage: 'DAMAGE x1.5', speed: 'SPEED BOOST', health: 'HEALTH SURGE' }[ev.p]}</span>` : `<small>PICKED UP ${ev.w.toUpperCase()}</small>`, 1.6); }
         break;
       case 'boom': {
         const d = renderer.explosion(ev, st);
@@ -292,6 +292,7 @@ function handleEvents(evs, st, sess) {
         void d;
         break;
       }
+      case 'medkit': if (sess.isLocal(ev.id)) { sfx('pickup'); hud.message(ev.id, '<small>➕ MEDKIT — healing</small>', 1.2); } break;
       case 'throw': { const p = st.players.get(ev.id); if (p) sfx('throw', renderer.audioAt(p.x, p.z, st)); break; }
       case 'camera': if (sess.isLocal(ev.id)) { sfx('beep'); hud.message(ev.id, '<small>📷 CAMERA PLACED — spotted enemies show on your team\'s minimap</small>', 2); } break;
       case 'jet': for (const id of sess.localIds) { const me = st.players.get(id); if (me && me.team === ev.team) hud.message(id, '<span style="color:#ffd27a">✈ AIRSTRIKE INBOUND</span>', 2.5); } break;

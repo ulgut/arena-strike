@@ -175,8 +175,13 @@ export class Renderer {
     floor.rotation.x = -Math.PI / 2; floor.position.y = map.floorY; floor.receiveShadow = true;
     scene.add(floor);
     // outer terrain to hide the void beyond the walls
-    const outer = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: th.floorTint, roughness: 1 }));
-    outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; scene.add(outer);
+    // (four strips around the arena only — a single big plane used to cover the pits/canals like a thin sheet)
+    const outerMat = new THREE.MeshStandardMaterial({ color: th.floorTint, roughness: 1 });
+    const hs = map.size / 2, far = 1000;
+    for (const [w, d, x, z] of [[far * 2, far - hs, 0, -(hs + far) / 2], [far * 2, far - hs, 0, (hs + far) / 2], [far - hs, map.size, -(hs + far) / 2, 0], [far - hs, map.size, (hs + far) / 2, 0]]) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, d), outerMat);
+      strip.rotation.x = -Math.PI / 2; strip.position.set(x, -0.05, z); scene.add(strip);
+    }
 
     // neon glow lights (a few, static)
     if (th.night) {
@@ -194,7 +199,8 @@ export class Renderer {
     // water (flooded pits / canals)
     for (const w of map.water || []) {
       const wm = new THREE.Mesh(new THREE.PlaneGeometry(w.maxX - w.minX, w.maxZ - w.minZ, 1, 1).rotateX(-Math.PI / 2),
-        new THREE.MeshStandardMaterial({ color: th.night ? 0x123848 : 0x2b6a7c, transparent: true, opacity: 0.78, roughness: 0.08, metalness: 0.35 }));
+        // clear, non-mirror water: glossy/metallic water reflected the sky at grazing angles and looked like a solid grey sheet
+        new THREE.MeshStandardMaterial({ color: th.night ? 0x1a4a5e : 0x2f7f92, transparent: true, opacity: 0.5, roughness: 0.55, metalness: 0, depthWrite: false }));
       wm.position.set((w.minX + w.maxX) / 2, w.y, (w.minZ + w.maxZ) / 2);
       wm.receiveShadow = true;
       scene.add(wm);
@@ -430,7 +436,7 @@ export class Renderer {
         u.item.visible = pk.active;
         u.item.rotation.y = time * 1.5;
         u.item.position.y = 0.9 + Math.sin(time * 2 + i) * 0.08;
-        u.ring.material.color.setHex(pk.active ? (pk.kind === 'health' ? 0x44ff88 : 0xffc040) : 0x444444);
+        u.ring.material.color.setHex(pk.active ? (pk.kind === 'health' ? 0x44ff88 : pk.kind === 'power' ? ({ damage: 0xff3b3b, speed: 0x3bd8ff, health: 0x3bff7a }[pk.p]) : 0xffc040) : 0x444444);
       });
     }
 
@@ -827,7 +833,7 @@ function addBox(g, b0, d, e = 0) {
       // fake ambient occlusion: darken the bottom of vertical faces, slightly darken undersides
       let ao = 1;
       if (f.n[1] === 0 && p[1] === b.minY) ao = b.ground ? 0.85 : 0.6;
-      if (f.n[1] === -1) ao = 0.55;
+      if (f.n[1] === -1) ao = 0.8;
       if (d.basic) ao = 1;
       g.col.push(cr * ao, cg * ao, cb * ao);
     });

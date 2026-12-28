@@ -41,17 +41,19 @@ export const BOT_LEVELS = {
 
 // Kill-streak rewards (streak = kills since last death).
 export const STREAK_REWARDS = [
+  // power-ups are only damage, health and speed; everything else is a gadget
   { streak: 3,  kind: 'uav',       label: 'RECON DRONE ONLINE' },
   { streak: 4,  kind: 'speed',     label: 'SPEED BOOST',  dur: 15 },
-  { streak: 5,  kind: 'drone',     label: 'ATTACK DRONE DEPLOYED' },
-  { streak: 6,  kind: 'shield',    label: 'OVERSHIELD',   amount: 100 },
+  { streak: 5,  kind: 'health',    label: 'HEALTH SURGE · +1 MEDKIT' },
+  { streak: 6,  kind: 'drone',     label: 'ATTACK DRONE DEPLOYED' },
   { streak: 7,  kind: 'damage',    label: 'DAMAGE x1.5',  dur: 15 },
   { streak: 8,  kind: 'airstrike', label: 'FIGHTER JET AIRSTRIKE INBOUND' },
-  { streak: 10, kind: 'rapid',     label: 'RAPID FIRE',   dur: 15 },
+  { streak: 10, kind: 'health',    label: 'HEALTH SURGE · +1 MEDKIT' },
   { streak: 12, kind: 'nuke',      label: '☢ TACTICAL NUKE INCOMING' },
 ];
 
-export const DUAL_WIELD_AT = 5;       // when any team is this close to winning, the top fragger dual-wields
+export const DUAL_WIELD_AT = 5;
+export const MEDKIT_MAX = 3, MEDKIT_HEAL = 60, MEDKIT_TIME = 2.5;       // when any team is this close to winning, the top fragger dual-wields
 
 export const COMMANDS = [
   { id: 'backup', label: 'Need backup!', icon: '🆘' },

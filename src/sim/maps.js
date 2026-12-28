@@ -419,5 +419,22 @@ function scaleMap(m, k = MAP_SCALE) {
   return m;
 }
 
-export const MAPS = [foundry(), canyon(), neon()].map(m => scaleMap(addDecor(m)));
+function addPickups(m) {
+  let seed = [...m.id].reduce((a, c) => a * 37 + c.charCodeAt(0), 11) >>> 0;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const half = m.size / 2 - 12;
+  const open = (x, z) => !m.boxes.some(b => !b.ground && x > b.minX - 1.5 && x < b.maxX + 1.5 && z > b.minZ - 1.5 && z < b.maxZ + 1.5 && b.maxY > 0.01 && b.minY < 3)
+    && (m.floorY >= 0 || m.boxes.some(b => b.ground && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ))
+    && !m.pickups.some(p => Math.hypot(p.x - x, p.z - z) < 12) && !m.spawns.flat().some(s => Math.hypot(s.x - x, s.z - z) < 12);
+  const want = [['health'], ['health'], ['health'], ['health'], ['health'], ['health'], ['power', 'damage'], ['power', 'speed'], ['power', 'health'], ['power', 'damage'], ['power', 'speed'], ['power', 'health']];
+  for (let i = 0; i < 800 && want.length; i++) {
+    const x = (rnd() * 2 - 1) * half, z = (rnd() * 2 - 1) * half;
+    if (!open(x, z)) continue;
+    const [kind, p] = want.shift();
+    m.pickups.push(p ? { kind, p, x, z, y: 0.5 } : { kind, x, z, y: 0.5 });
+  }
+  return m;
+}
+
+export const MAPS = [foundry(), canyon(), neon()].map(m => scaleMap(addPickups(addDecor(m))));
 export const MAP_BY_ID = Object.fromEntries(MAPS.map(m => [m.id, m]));

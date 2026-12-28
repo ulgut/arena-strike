@@ -235,6 +235,7 @@ export class Hud {
       const gr = p.gren ?? 0, camLeft = Math.max(0, (p.camCd || 0) - state.time), grenLeft = p.grenRegen ? Math.max(0, p.grenRegen - state.time) : 0;
       set(v, 'gadgets', v.gadgets, `<span title="Frag grenade">💣 ${'●'.repeat(gr)}${'○'.repeat(Math.max(0, GREN_MAX - gr))}${gr < GREN_MAX && grenLeft ? ` <small>${Math.ceil(grenLeft)}s</small>` : ''} <kbd>G</kbd></span>
         <span title="Security camera">📷 ${camLeft > 0 ? `<small>${Math.ceil(camLeft)}s</small>` : 'ready'} <kbd>V</kbd></span>
+        <span title="Medkits">➕ ${'●'.repeat(p.medkits || 0)}${'○'.repeat(Math.max(0, 3 - (p.medkits || 0)))}${p.healUntil > state.time ? ' <b class="healing">healing</b>' : ''} <kbd>H</kbd></span>
         <span title="X-ray">👁 ${xrOn ? `<b class="xron">${Math.ceil(p.xrayUntil - state.time)}s</b>` : xrLeft > 0 ? `<small>${Math.ceil(xrLeft)}s</small>` : 'ready'} <kbd>X</kbd></span>${p.dual ? '<span class="dualtag">DUAL WIELD</span>' : ''}`);
       v.el.classList.toggle('xray', xrOn);
       v.mmT -= dt;
