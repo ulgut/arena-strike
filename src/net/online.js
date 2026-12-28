@@ -1,5 +1,5 @@
 // Online UI + lobby. Vanilla WebRTC with copy/paste codes; the host relays everything (star topology).
-import { createJoinCode, acceptJoinCode, decodeCode, netSettings, saveNetSettings, netlog, netlogListeners, lanIp, setLanIp } from './transport.js';
+import { createJoinCode, acceptJoinCode, applyReply, decodeCode, netSettings, saveNetSettings, netlog, netlogListeners, lanIp, setLanIp } from './transport.js';
 import { HostSession } from './host.js';
 import { ClientSession } from './client.js';
 import { TEAMS } from '../sim/constants.js';
@@ -68,7 +68,7 @@ export class Online {
     if (!m || m.t !== 'code') return;
     let kind; try { kind = decodeCode(m.code).kind; } catch { return; }
     if (kind === 'join' && this.role === 'host') { this.bc.postMessage({ t: 'ack', id: m.id }); this.acceptCode(m.code); }
-    else if (kind === 'reply' && this.pending) { this.bc.postMessage({ t: 'ack', id: m.id }); $('#join-reply-in').value = m.code; this.finishJoin(); }
+    else if (kind === 'reply' && this.role !== 'host') { this.bc.postMessage({ t: 'ack', id: m.id }); $('#join-reply-in').value = m.code; this.finishJoin(); }
   }
 
   async handleHash() {
@@ -95,7 +95,7 @@ export class Online {
     if (m[1][0] === 'j') {
       if (this.role !== 'host') this.host();
       this.acceptCode(code);
-    } else if (this.pending) {
+    } else if (this.role !== 'host') {
       $('#join-reply-in').value = code; this.finishJoin();
     } else {
       this.app.showScreen('online');
@@ -243,12 +243,12 @@ export class Online {
   cancelJoin() { if (this.pending) { this.pending.cancel(); this.pending = null; } }
 
   async finishJoin() {
-    if (!this.pending) { this.status('Create a join code first.'); return; }
+
     const reply = $('#join-reply-in').value.trim();
     if (!reply) { this.status('Click the reply link from the host, or paste it here.'); return; }
     this.status('Connecting…');
     try {
-      const link = await this.pending.finish(reply);
+      const link = await applyReply(reply);
       this.pending = null;
       this.role = 'client';
       this.link = link;

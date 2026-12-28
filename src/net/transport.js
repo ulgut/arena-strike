@@ -192,7 +192,7 @@ function pickCandidates(sdp) {
 export const lanIp = () => { const v = (localStorage.getItem('fpsg1.lanip') || '').trim(); return /^(10|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(\.\d{1,3})?$/.test(v) && v.split('.').length === 4 ? v : ''; };
 export const setLanIp = v => localStorage.setItem('fpsg1.lanip', (v || '').trim());
 
-function encodeDesc(sdp, isReply, derived) {
+function encodeDesc(sdp, isReply, derived, refFp) {
   const c = pickCandidates(sdp);
   const ip = lanIp();
   if (ip && c.mdns && !c.host4) { c.host4 = { addr: ip, port: c.mdns.port, typ: 'host' }; nlog('using entered LAN IP', ip + ':' + c.mdns.port, '(port of the hidden .local candidate)'); }
@@ -217,6 +217,7 @@ function encodeDesc(sdp, isReply, derived) {
   }
   if (c.relay) { flags |= F.RELAY; body.push(...c.relay.addr.split('.').map(Number), c.relay.port >> 8, c.relay.port & 255); }
   if (c.srflx6) { flags |= F.SRFLX6; body.push(...ip6Bytes(c.srflx6.addr), c.srflx6.port >> 8, c.srflx6.port & 255); }
+  if (isReply && refFp) body.push(refFp[0], refFp[1]);   // which join code this reply answers
   return new Uint8Array([flags, ...body]);
 }
 
@@ -228,7 +229,7 @@ function ip6Bytes(addr) {
 
 function decodeDesc(b) {
   const r = decodeDescInner(b);
-  nlog('decoded', r.kind, 'code: flags=' + b[0].toString(2).padStart(8, '0'), '\n    ' + r.sdp.split('\r\n').filter(l => /^a=(candidate|ice-ufrag|ice-pwd|setup|fingerprint)/.test(l)).join('\n    '));
+  nlog('decoded', r.kind, 'code: flags=' + b[0].toString(2).padStart(8, '0'), r.kind === 'reply' ? `(answers join code #${r.ref || '?'})` : `(join code #${r.fpRef})`, '\n    ' + r.sdp.split('\r\n').filter(l => /^a=(candidate|ice-ufrag|ice-pwd|setup|fingerprint)/.test(l)).join('\n    '));
   return r;
 }
 
@@ -257,11 +258,12 @@ function decodeDescInner(b) {
   const lines = cands.map(([typ, addr, p], k) =>
     `a=candidate:${k + 1} 1 udp ${prio[typ]} ${addr} ${p} typ ${typ}${typ === 'host' ? '' : ' raddr 0.0.0.0 rport 0'} generation 0`);
   const isReply = !!(flags & F.REPLY);
+  const ref = isReply && b.length - o.i >= 2 ? (b[o.i] << 8 | b[o.i + 1]).toString(16).padStart(4, '0') : null;
   const sdp = ['v=0', `o=- ${Date.now()}${(Math.random() * 1e6) | 0} 2 IN IP4 127.0.0.1`, 's=-', 't=0 0', 'a=group:BUNDLE 0', 'a=msid-semantic: WMS',
     'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', ...lines,
     `a=ice-ufrag:${ufrag}`, `a=ice-pwd:${pwd}`, `a=fingerprint:sha-256 ${fp}`, `a=setup:${isReply ? 'active' : 'actpass'}`,
     'a=mid:0', 'a=sctp-port:5000', 'a=max-message-size:262144'].join('\r\n') + '\r\n';
-  return { kind: isReply ? 'reply' : 'join', sdp };
+  return { kind: isReply ? 'reply' : 'join', sdp, ref, fpRef: [...fpBytes.slice(0, 2)].map(x => x.toString(16).padStart(2, '0')).join('') };
 }
 
 const b64u = bytes => { let s = ''; for (const x of bytes) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -281,6 +283,10 @@ export function codeLink(kind, code) {
 }
 
 // ---------------------------------------------------------------- manual signaling API
+// Joiner side: recent join codes stay alive (making a new link no longer kills the old one), and a reply is
+// applied to the join code it answers. This fixes "host used an older link" failures.
+const pendingJoins = new Map();   // fpRef -> { pc, link, code }
+
 /** Joiner step 1: create a JOIN code. Returns { code, link, finish(replyCodeOrLink) -> Promise<Link>, cancel() } */
 export async function createJoinCode(name) {
   nlog('=== JOINER: creating join code');
@@ -291,23 +297,35 @@ export async function createJoinCode(name) {
   nlog('joiner: derived ICE credentials accepted by this browser:', String(derived));
   await waitIce(pc);
   const code = b64u(encodeDesc(pc.localDescription.sdp, false, derived));
-  nlog('joiner: join code', code.length + ' chars');
+  const ref = fpOf(pc.localDescription.sdp).slice(0, 2).map(x => x.toString(16).padStart(2, '0')).join('');
+  pendingJoins.set(ref, { pc, link, code });
+  while (pendingJoins.size > 4) { const [k, v] = pendingJoins.entries().next().value; try { v.pc.close(); } catch { /* ignore */ } pendingJoins.delete(k); }
+  nlog(`joiner: join code #${ref}`, code.length + ' chars', `(${pendingJoins.size} join code(s) kept alive)`);
   void name;
   return {
-    code, link: codeLink('join', code),
-    async finish(reply) {
-      const a = decodeCode(reply);
-      if (a.kind !== 'reply') throw new Error('That is a JOIN code — you need the REPLY from the host.');
-      nlog('joiner: applying reply code');
-      await pc.setRemoteDescription({ type: 'answer', sdp: a.sdp });
-      return Promise.race([link.opened, new Promise((_, rej) => {
-        const fail = () => rej(new Error(diagnose(pc.localDescription.sdp, a.sdp, pc)));
-        const t = setTimeout(fail, 20000);
-        pc.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState === 'failed') { clearTimeout(t); fail(); } });
-      })]);
-    },
-    cancel() { try { pc.close(); } catch { /* ignore */ } },
+    code, link: codeLink('join', code), ref,
+    finish: reply => applyReply(reply),
+    cancel() { /* keep it alive: the host may still answer this one */ },
   };
+}
+
+/** Apply a REPLY code to whichever of our recent join codes it answers. */
+export async function applyReply(reply) {
+  const a = decodeCode(reply);
+  if (a.kind !== 'reply') throw new Error('That is a JOIN code — you need the REPLY from the host.');
+  let entry = a.ref && pendingJoins.get(a.ref);
+  if (entry) nlog(`joiner: reply matches join code #${a.ref}`);
+  else if (!a.ref && pendingJoins.size) { entry = [...pendingJoins.values()].pop(); nlog('joiner: reply has no join-code reference (old host build) — using the latest join code'); }
+  if (!entry) { nlog(`joiner: reply answers join code #${a.ref}, which this tab doesn't have`); throw new Error('That reply is for a join link from another tab or an old session. Send the host a NEW join link from this tab.'); }
+  const { pc, link } = entry;
+  if (pc.remoteDescription) throw new Error('That reply was already used. Create a new join link.');
+  nlog('joiner: applying reply code');
+  await pc.setRemoteDescription({ type: 'answer', sdp: a.sdp });
+  return Promise.race([link.opened, new Promise((_, rej) => {
+    const fail = () => rej(new Error(diagnose(pc.localDescription.sdp, a.sdp, pc)));
+    const t = setTimeout(fail, 25000);
+    pc.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState === 'failed') { clearTimeout(t); fail(); } });
+  })]);
 }
 
 // Human-readable reason for a failed connection, based on which addresses each side could offer.
@@ -335,7 +353,7 @@ export async function acceptJoinCode(joinCodeOrLink) {
   const derived = await setLocalShort(pc, await pc.createAnswer());
   nlog('host: derived ICE credentials accepted by this browser:', String(derived));
   await waitIce(pc);
-  const code = b64u(encodeDesc(pc.localDescription.sdp, true, derived));
+  const code = b64u(encodeDesc(pc.localDescription.sdp, true, derived, fpOf(o.sdp)));
   nlog('host: reply code', code.length + ' chars');
   const conn = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 15 * 60000))]);
   return { name: '', code, link: codeLink('reply', code), conn };
