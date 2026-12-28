@@ -49,11 +49,12 @@ test('combat basics: fire, reload, hold-to-aim, crouch, grenade, camera, comms, 
   await page.keyboard.press('KeyV');
   await expect.poll(async () => (await events(page, 'camera')).length).toBe(1);
 
-  await page.keyboard.down('KeyT'); await page.waitForTimeout(150); await page.keyboard.press('Digit1'); await page.keyboard.up('KeyT');
+  const hold = process.env.CI ? 1500 : 200;
+  await page.keyboard.down('KeyT'); await page.waitForTimeout(hold); await page.keyboard.press('Digit1'); await page.waitForTimeout(hold); await page.keyboard.up('KeyT');
   await expect(page.locator('#comms')).toContainText('Need backup');
 
-  await page.keyboard.down('KeyB'); await page.waitForTimeout(150); await page.keyboard.press('Digit2'); await page.keyboard.up('KeyB');
-  await expect.poll(async () => (await events(page, 'emote')).map(e => e.e)).toContain('dance');
+  await page.keyboard.down('KeyB'); await page.waitForTimeout(hold); await page.keyboard.press('Digit2'); await page.waitForTimeout(hold); await page.keyboard.up('KeyB');
+  await expect.poll(async () => (await events(page, 'emote')).filter(e => e.id === 'p1').map(e => e.e)).toContain('dance');
 
   await page.keyboard.down('Tab');
   await expect(page.locator('#scoreboard')).toBeVisible();

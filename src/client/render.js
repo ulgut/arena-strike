@@ -352,6 +352,19 @@ export class Renderer {
         u.legs[0].rotation.x = swing * (1 - a.cr * 0.6) - a.air * 0.6 + a.cr * 1.0;
         u.legs[1].rotation.x = -swing * (1 - a.cr * 0.6) + a.air * 0.3 + a.cr * 0.5;
         if (p.drop) { u.legs[0].rotation.x = 0.25 + Math.sin(time * 3) * 0.15; u.legs[1].rotation.x = -0.1 - Math.sin(time * 3) * 0.15; }
+        // seated in a vehicle (jeep / tank hatch / boat): sit facing the vehicle, upper body turns to aim
+        const veh = (p.ride || p.riding) ? this.vehicleNear(state, p) : null;
+        if (veh) {
+          const SEAT = { J: [-0.45, 0.6, 0.25], T: [0.5, 1.75, 0.55], B: [0, 0.3, 0.75] }[veh.kind];
+          const vy = veh.obj.rotation.y, c = Math.cos(vy), s = Math.sin(vy);
+          o.position.set(veh.obj.position.x + SEAT[0] * c + SEAT[2] * s, veh.obj.position.y + SEAT[1], veh.obj.position.z - SEAT[0] * s + SEAT[2] * c);
+          o.rotation.set(0, vy, 0);
+          u.hips.position.y = 0.45; u.torso.position.y = 0.45;
+          u.legs[0].rotation.x = u.legs[1].rotation.x = 1.45;
+          let ty = ip.yaw - vy; ty = Math.atan2(Math.sin(ty), Math.cos(ty));
+          u.torso.rotation.y = Math.max(-1.3, Math.min(1.3, ty));
+          u.torso.rotation.x = 0;
+        }
         u.hips.position.y = 0.92 - a.cr * 0.42;
         a.kick = Math.max(0, (a.kick || 0) - dt * 8);
         u.arms.rotation.x = p.pitch + a.kick * 0.12;
@@ -674,6 +687,17 @@ export class Renderer {
         u.rotor.rotation.y += dt * 28; u.tail.rotation.x += dt * 40; o.rotation.x = Math.max(0, Math.min(0.3, (y - (m.baseY ??= y)) * 0.05)); o.rotation.z = Math.sin(t * 0.9) * 0.04; }
     }
     for (const [id, m] of this.entMeshes) if (!seen.has(id)) { this.scene.remove(m.obj); this.entMeshes.delete(id); }
+  }
+
+  // the vehicle entity a rider is sitting in (nearest jeep/tank/boat within a few metres)
+  vehicleNear(state, p) {
+    let best = null, bd = 4;
+    for (const m of this.entMeshes.values()) {
+      if (m.kind !== 'J' && m.kind !== 'T' && m.kind !== 'B') continue;
+      const d = Math.hypot(m.obj.position.x - p.x, m.obj.position.z - p.z);
+      if (d < bd) { bd = d; best = m; }
+    }
+    return best;
   }
 
   audioAt(x, z, state) {
