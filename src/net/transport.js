@@ -149,9 +149,10 @@ function encodeDesc(sdp, isReply, derived) {
   }
   body.push(...fpOf(sdp));
   let lanPort = -1;
+  if (c.host4 && c.mdns) { flags |= F.HOST4; body.push(...c.host4.addr.split('.').map(Number), c.host4.port >> 8, c.host4.port & 255); lanPort = c.host4.port; c.host4 = null; }
   {
     if (c.mdns) { flags |= F.MDNS; body.push(...c.mdns.addr.slice(0, 36).replace(/-/g, '').match(/../g).map(h => parseInt(h, 16)), c.mdns.port >> 8, c.mdns.port & 255); lanPort = c.mdns.port; }
-    else if (c.host4) { flags |= F.HOST4; body.push(...c.host4.addr.split('.').map(Number), c.host4.port >> 8, c.host4.port & 255); lanPort = c.host4.port; }
+    else if (c.host4 && !(flags & F.HOST4)) { flags |= F.HOST4; body.push(...c.host4.addr.split('.').map(Number), c.host4.port >> 8, c.host4.port & 255); lanPort = c.host4.port; }
   }
   if (c.srflx) {
     flags |= F.SRFLX;
@@ -181,6 +182,7 @@ function decodeDesc(b) {
   const ip4 = () => { const a = [...b.slice(o.i, o.i + 4)].join('.'); o.i += 4; return a; };
   const cands = [];
   let lanPort = 0;
+  if ((flags & F.HOST4) && (flags & F.MDNS)) { const a = ip4(); lanPort = port(); cands.push(['host', a, lanPort]); }
   if (flags & F.MDNS) {
     const h = [...b.slice(o.i, o.i + 16)].map(x => x.toString(16).padStart(2, '0')).join(''); o.i += 16;
     lanPort = port();
@@ -264,6 +266,6 @@ export async function acceptJoinCode(joinCodeOrLink) {
   const derived = await setLocalShort(pc, await pc.createAnswer());
   await waitIce(pc);
   const code = b64u(encodeDesc(pc.localDescription.sdp, true, derived));
-  const conn = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 120000))]);
+  const conn = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 15 * 60000))]);
   return { name: '', code, link: codeLink('reply', code), conn };
 }
