@@ -1,6 +1,7 @@
 // App entry: menus, sessions (solo / online), main loop, event → effects/HUD/audio.
 import { Renderer } from './client/render.js';
-import { Input, P1Controller, HELP, latch } from './client/input.js';
+import { Input, P1Controller, HELP, latch, insertionPref } from './client/input.js';
+import { INSERTIONS } from './sim/vehicles.js';
 import { Hud, scoreboardHTML } from './client/hud.js';
 import { initAudio, sfx, setVolume } from './client/audio.js';
 import { recordMatch, boardRows, clearBoard } from './client/leaderboard.js';
@@ -158,7 +159,22 @@ function endSession(toScreen = 'main') {
   showScreen(toScreen);
 }
 
+function renderInsertPicker() {
+  const el = $('#ctp-insert');
+  if (!el || !session) return;
+  const cur = insertionPref();
+  el.innerHTML = '<div class="fine">Insertion (keys 1–4 while dead):</div>' + INSERTIONS.map((it, i) => `<button data-ins="${it.id}" class="${it.id === cur ? 'on' : ''}" title="${it.desc}">${it.icon} ${it.label}<small>${i + 1}</small></button>`).join('');
+  el.onclick = e => {
+    const b = e.target.closest('[data-ins]'); if (!b) return;
+    localStorage.setItem('fpsg1.ins', b.dataset.ins);
+    if (session.setInsertion) session.setInsertion(b.dataset.ins);
+    else if (session.game) for (const id of session.localIds) session.game.setInsertion(id, b.dataset.ins);
+    renderInsertPicker();
+  };
+}
+
 function pause(on, first = false) {
+  renderInsertPicker();
   if (!session) return;
   session.paused = on;
   $('#clicktoplay').classList.toggle('hidden', !on);
@@ -170,6 +186,7 @@ function pause(on, first = false) {
 
 function showPauseOverlay() {
   $('#clicktoplay').classList.remove('hidden');
+  renderInsertPicker();
   $('#ctp-invite-box').classList.toggle('hidden', !(session && session.isHost));
   $('#ctp-title').textContent = 'Menu';
   $('#ctp-help').innerHTML = 'The match keeps running while you are here (online).';
@@ -183,6 +200,7 @@ class LocalSession {
     const nm = names();
     const humans = [{ name: nm.p1, team: Math.min(c.soloteam, c.teams - 1), ctrl: new P1Controller(input, 0), label: '' }];
     this.locals = humans.map(h => ({ pid: g.addPlayer({ name: h.name, team: h.team, aimAssist: !!h.assist }).id, ctrl: h.ctrl }));
+    for (const l of this.locals) g.setInsertion(l.pid, insertionPref());
     g.fillBots(c.teamSize);
     this.localIds = this.locals.map(l => l.pid);
     renderer.setViews(this.localIds);
@@ -200,6 +218,7 @@ class LocalSession {
     for (const l of this.locals) {
       const p = g.players.get(l.pid);
       const inp = latch(p.input, l.ctrl.poll(p, dt));
+      if (inp.ins) g.setInsertion(l.pid, inp.ins);
       p.input = p.alive ? inp : {};
       if (inp.jump && p.onGround && p.alive) sfxLocal('jump');
     }

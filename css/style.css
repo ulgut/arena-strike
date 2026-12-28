@@ -160,3 +160,12 @@ button:disabled { opacity: .5; cursor: default; }
 .witem i { position: absolute; top: 2px; right: 8px; font-style: normal; font-size: 10px; color: #888; }
 .witem.on { background: #ff6a3dcc; color: #fff; transform: translate(-50%, -50%) scale(1.12); }
 #nukeflash { position: fixed; inset: 0; background: #fff; pointer-events: none; z-index: 30; opacity: 0; transition: opacity 3s ease-out; }
+
+.insrow { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+.ins { background: #000a; border: 1px solid #ffffff30; border-radius: 8px; padding: 8px 12px; font-size: 15px; text-align: center; min-width: 120px; }
+.ins small { display: block; font-size: 11px; color: #aaa; font-weight: 500; }
+.ins.on { border-color: #ff6a3d; background: #ff6a3d44; }
+.ridebar { position: absolute; top: 64%; width: 100%; text-align: center; color: #ffd27a; font-size: 14px; letter-spacing: 1px; }
+.seg.insert { justify-content: center; margin: 10px 0; }
+.seg.insert .fine { width: 100%; }
+.seg.insert button small { margin-left: 6px; color: #aaa; font-size: 11px; }

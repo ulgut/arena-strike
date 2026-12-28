@@ -1,6 +1,7 @@
 // DOM heads-up display: per-viewport crosshair/health/ammo/powerups + shared score bar, killfeed, scoreboard.
 import { TEAMS, STREAK_REWARDS, COMMANDS, EMOTES } from '../sim/constants.js';
 import { KILL_NAMES, GREN_MAX } from '../sim/gadgets.js';
+import { INSERTIONS } from '../sim/vehicles.js';
 import { WEAPONS } from '../sim/weapons.js';
 import { wid } from './render.js';
 
@@ -51,7 +52,7 @@ export class Hud {
         <div class="hitm">✕</div>
         <div class="tag">${esc(labels[i] || '')}</div>
         <canvas class="minimap" width="340" height="340"></canvas>
-        <div class="powers"></div><div class="crouchind">CROUCHED</div>
+        <div class="ridebar"></div><div class="powers"></div><div class="crouchind">CROUCHED</div>
         <div class="streak"></div>
         <div class="center"></div>
         <div class="death hidden"></div>
@@ -64,7 +65,7 @@ export class Hud {
       return {
         pid, el, xhair: q('.xhair'), hitm: q('.hitm'), hp: q('.hpnum'), hpbar: q('.hpbar i'), shbar: q('.shbar i'), shwrap: q('.shbar'),
         wname: q('.wname'), ammo: q('.ammo'), slots: q('.slots'), powers: q('.powers'), streak: q('.streak'), center: q('.center'),
-        mm: q('.minimap'), mmT: 0, gadgets: q('.gadgets'), wheel: q('.wheel'), wheelKey: null,
+        mm: q('.minimap'), mmT: 0, ridebar: q('.ridebar'), gadgets: q('.gadgets'), wheel: q('.wheel'), wheelKey: null,
         death: q('.death'), vignette: q('.vignette'), scope: q('.scope'), dmgind: q('.dmgind'), prot: q('.prot'),
         hitT: 0, centerT: 0, vigT: 0, last: {},
       };
@@ -204,12 +205,16 @@ export class Hud {
       v.xhair.style.display = !p.alive || p.zoom ? 'none' : '';
       v.scope.style.display = zoomed ? 'block' : 'none';
       v.el.classList.toggle('crouched', !!(p.alive && p.crouch));
+      const rk = p.alive && p.ride ? p.ride.kind : null;
+      set(v, 'ridebar', v.ridebar, rk ? `${INSERTIONS.find(i => i.id === rk).icon} RIDING ${rk.toUpperCase()} · ${rk === 'tank' ? '60% armour · cannon' : '20% armour · mounted MG'} · shoot from the vehicle!` : '');
       v.prot.classList.toggle('hidden', !(p.alive && p.protectUntil > state.time));
       // death overlay
       if (!p.alive) {
         const killer = p.killedBy && state.players.get(p.killedBy);
         const t = Math.max(0, (p.respawnAt ?? state.time) - state.time);
-        set(v, 'death', v.death, `<div class="big">ELIMINATED</div>${killer ? `<div>by <span style="color:${TEAMS[killer.team].css}">${esc(killer.name)}</span></div>` : ''}<div class="rs">${state.over ? '' : 'Respawning in ' + t.toFixed(1)}</div>`);
+        const pref = localStorage.getItem('fpsg1.ins') || 'heli';
+        const picker = `<div class="insrow">${INSERTIONS.map((it, i) => `<div class="ins ${it.id === pref ? 'on' : ''}"><kbd>${i + 1}</kbd> ${it.icon} ${it.label}<small>${it.desc}</small></div>`).join('')}</div>`;
+        set(v, 'death', v.death, `<div class="big">ELIMINATED</div>${killer ? `<div>by <span style="color:${TEAMS[killer.team].css}">${esc(killer.name)}</span></div>` : ''}<div class="rs">${state.over ? '' : 'Redeploying in ' + t.toFixed(1)}</div>${state.over ? '' : picker}`);
         v.death.classList.remove('hidden');
       } else v.death.classList.add('hidden');
       const gr = p.gren ?? 0, camLeft = Math.max(0, (p.camCd || 0) - state.time), grenLeft = p.grenRegen ? Math.max(0, p.grenRegen - state.time) : 0;

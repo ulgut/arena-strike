@@ -1,7 +1,7 @@
 // Three.js renderer: map building, avatars, first-person viewmodels, effects.
 import * as THREE from 'three';
 import { getTexture, radialSprite, textSprite } from './textures.js';
-import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute } from './models.js';
+import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute, makeJeep, makeTank, makeBoat } from './models.js';
 import { EYE_H, CROUCH_EYE, TEAMS, EMOTES } from '../sim/constants.js';
 import { WEAPONS } from '../sim/weapons.js';
 import { sfx } from './audio.js';
@@ -149,6 +149,14 @@ export class Renderer {
       }
     }
 
+    // water (flooded pits / canals)
+    for (const w of map.water || []) {
+      const wm = new THREE.Mesh(new THREE.PlaneGeometry(w.maxX - w.minX, w.maxZ - w.minZ, 1, 1).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: th.night ? 0x123848 : 0x2b6a7c, transparent: true, opacity: 0.78, roughness: 0.08, metalness: 0.35 }));
+      wm.position.set((w.minX + w.maxX) / 2, w.y, (w.minZ + w.maxZ) / 2);
+      wm.receiveShadow = true;
+      scene.add(wm);
+    }
     // pickups
     this.pickupMeshes = [];
 
@@ -544,13 +552,16 @@ export class Renderer {
       seen.add(id);
       let m = this.entMeshes.get(id);
       if (!m) {
-        const obj = kind === 'g' ? makeGrenade() : kind === 'c' ? makeCamera(team) : kind === 'd' ? makeDrone(team) : kind === 'h' ? makeHeli(team) : makeJet(team);
+        const obj = kind === 'g' ? makeGrenade() : kind === 'c' ? makeCamera(team) : kind === 'd' ? makeDrone(team) : kind === 'h' ? makeHeli(team)
+          : kind === 'J' ? makeJeep(team) : kind === 'T' ? makeTank(team) : kind === 'B' ? makeBoat(team) : makeJet(team);
         obj.position.set(x, y, z); obj.rotation.y = yaw;
         this.scene.add(obj);
         m = { obj, kind, tx: x, ty: y, tz: z, tyaw: yaw };
         this.entMeshes.set(id, m);
         if (kind === 'j') sfx('jet');
         if (kind === 'h') sfx('chopper', this.audioAt(x, z, state));
+        if (kind === 'J' || kind === 'T' || kind === 'B') sfx(kind === 'J' ? 'jeep' : kind === 'T' ? 'tank' : 'boat', this.audioAt(x, z, state));
+        if (kind === 'd') sfx('drone', this.audioAt(x, z, state));
       }
       m.tx = x; m.ty = y; m.tz = z; m.tyaw = yaw;
       const o = m.obj, k = Math.min(1, dt * (kind === 'j' ? 8 : 12));
@@ -561,6 +572,11 @@ export class Renderer {
       if (kind === 'c') u.led.visible = Math.sin(t * 6) > 0;
       if (kind === 'd') { for (const r of u.rotors) r.rotation.y += dt * 40; o.position.y += Math.sin(t * 3) * 0.003; }
       if (kind === 'j') { o.rotation.z = Math.sin(t * 1.5) * 0.08; }
+      if ((kind === 'J' || kind === 'T' || kind === 'B') && u.turret) {
+        let tdy = (e[7] || 0) - u.turret.rotation.y; tdy = Math.atan2(Math.sin(tdy), Math.cos(tdy)); u.turret.rotation.y += tdy * Math.min(1, dt * 5);
+        if (kind === 'B') { o.rotation.z = Math.sin(t * 2.3) * 0.04; o.rotation.x = Math.sin(t * 1.7) * 0.03; o.position.y += Math.sin(t * 2) * 0.004; }
+        if (kind === 'J') o.position.y += Math.sin(t * 25) * 0.004;
+      }
       if (kind === 'h') { u.rotor.rotation.y += dt * 28; u.tail.rotation.x += dt * 40; o.rotation.x = Math.max(0, Math.min(0.3, (y - (m.baseY ??= y)) * 0.05)); o.rotation.z = Math.sin(t * 0.9) * 0.04; }
     }
     for (const [id, m] of this.entMeshes) if (!seen.has(id)) { this.scene.remove(m.obj); this.entMeshes.delete(id); }

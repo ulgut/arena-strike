@@ -78,45 +78,86 @@ export function makeGun(id) {
   return g;
 }
 
-// ---------------------------------------------------------------- soldier
+// ---------------------------------------------------------------- soldier (military)
+// Team-tinted woodland camo generated on a canvas (no image assets).
+const camoCache = new Map();
+function camoTexture(team) {
+  if (camoCache.has(team)) return camoCache.get(team);
+  const tc = new THREE.Color(TEAMS[team].color);
+  const base = new THREE.Color(0x5b6142).lerp(tc, 0.18);
+  const shades = [new THREE.Color(0x3f4a2c).lerp(tc, 0.15), new THREE.Color(0x7a6d4c).lerp(tc, 0.12), new THREE.Color(0x26291d), new THREE.Color(0x6f7a52).lerp(tc, 0.25)];
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#' + base.getHexString(); x.fillRect(0, 0, 128, 128);
+  let seed = team * 977 + 13; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (const sh of shades) {
+    x.fillStyle = '#' + sh.getHexString();
+    for (let i = 0; i < 9; i++) {
+      x.beginPath();
+      const cx = rnd() * 128, cy = rnd() * 128;
+      for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2, r = 6 + rnd() * 12; x.lineTo(cx + Math.cos(a) * r * 1.6, cy + Math.sin(a) * r); }
+      x.closePath(); x.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  camoCache.set(team, t);
+  return t;
+}
+
 export function makeSoldier(team) {
   const tc = TEAMS[team].color;
-  const body = mat(tc, { roughness: 0.55 });
-  const darkTeam = mat(new THREE.Color(tc).multiplyScalar(0.45).getHex(), { roughness: 0.7 });
-  const gear = mat(0x2a2d33, { roughness: 0.8 });
-  const skin = mat(0xc9a07a);
-  const visor = mat(0x111111, { emissive: 0x33e0ff, emissiveIntensity: 1.6 });
+  const camo = new THREE.MeshStandardMaterial({ map: camoTexture(team), roughness: 0.9 });
+  const vestM = mat(new THREE.Color(0x3b3f2c).lerp(new THREE.Color(tc), 0.12).getHex(), { roughness: 0.85 });
+  const gear = mat(0x2a2c24, { roughness: 0.9 });
+  const boots = mat(0x1c1a17, { roughness: 0.7 });
+  const skin = mat(0xb98a66);
+  const teamM = mat(tc, { roughness: 0.5, emissive: tc, emissiveIntensity: 0.15 });
+  const helmetM = mat(new THREE.Color(0x4d5236).lerp(new THREE.Color(tc), 0.1).getHex(), { roughness: 0.75 });
+  const goggles = mat(0x111111, { emissive: 0x2a6b80, emissiveIntensity: 0.8, metalness: 0.6, roughness: 0.2 });
 
   const root = new THREE.Group();
   const hips = new THREE.Group(); hips.position.y = 0.92; root.add(hips);
   const legs = [];
   for (const sx of [-1, 1]) {
     const leg = new THREE.Group(); leg.position.set(sx * 0.13, 0, 0); hips.add(leg);
-    leg.add(mesh(box(0.2, 0.5, 0.22), darkTeam, 0, -0.25, 0));
-    leg.add(mesh(box(0.18, 0.42, 0.2), gear, 0, -0.68, 0));
-    leg.add(mesh(box(0.2, 0.1, 0.3), gear, 0, -0.87, -0.04));
+    leg.add(mesh(box(0.21, 0.5, 0.23), camo, 0, -0.25, 0));             // thigh
+    leg.add(mesh(box(0.22, 0.12, 0.08), gear, 0, -0.5, -0.11));         // knee pad
+    leg.add(mesh(box(0.19, 0.36, 0.21), camo, 0, -0.66, 0));            // shin
+    leg.add(mesh(box(0.21, 0.14, 0.32), boots, 0, -0.86, -0.05));       // boot
+    if (sx > 0) leg.add(mesh(box(0.06, 0.18, 0.16), gear, 0.12, -0.28, 0)); // thigh holster
     legs.push(leg);
   }
   const torso = new THREE.Group(); torso.position.y = 0.92; root.add(torso);
-  torso.add(mesh(box(0.56, 0.62, 0.32), body, 0, 0.33, 0));
-  torso.add(mesh(box(0.5, 0.36, 0.08), gear, 0, 0.36, -0.18)); // vest plate
-  torso.add(mesh(box(0.4, 0.32, 0.14), gear, 0, 0.38, 0.22));  // backpack
+  torso.add(mesh(box(0.54, 0.62, 0.3), camo, 0, 0.33, 0));             // shirt
+  torso.add(mesh(box(0.5, 0.44, 0.36), vestM, 0, 0.38, 0));             // plate carrier
+  for (const px of [-0.15, 0, 0.15]) torso.add(mesh(box(0.12, 0.14, 0.07), gear, px, 0.28, -0.21)); // mag pouches
+  torso.add(mesh(box(0.14, 0.1, 0.03), teamM, 0.13, 0.52, -0.2));       // team patch
+  torso.add(mesh(box(0.58, 0.08, 0.34), gear, 0, 0.05, 0));             // belt
+  torso.add(mesh(box(0.38, 0.4, 0.16), gear, 0, 0.36, 0.25));           // backpack
+  torso.add(mesh(box(0.12, 0.16, 0.08), mat(0x23251f), 0.12, 0.5, 0.34)); // radio
+  const ant = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.55, 4), mat(0x111111), 0.15, 0.8, 0.34); torso.add(ant);
   const head = new THREE.Group(); head.position.y = 0.72; torso.add(head);
-  head.add(mesh(box(0.28, 0.3, 0.28), skin, 0, 0.0, 0));
-  head.add(mesh(box(0.33, 0.16, 0.33), darkTeam, 0, 0.12, 0)); // helmet
-  head.add(mesh(box(0.26, 0.07, 0.04), visor, 0, 0.02, -0.15));
+  head.add(mesh(box(0.24, 0.28, 0.25), skin, 0, -0.01, 0));
+  head.add(mesh(box(0.25, 0.12, 0.26), gear, 0, -0.1, 0.0));            // balaclava / neck gaiter
+  head.add(mesh(box(0.33, 0.15, 0.34), helmetM, 0, 0.13, 0.01));        // helmet
+  head.add(mesh(box(0.35, 0.04, 0.36), helmetM, 0, 0.06, 0.01));        // helmet brim
+  head.add(mesh(box(0.34, 0.035, 0.35), teamM, 0, 0.17, 0.01));         // helmet band (team)
+  head.add(mesh(box(0.24, 0.07, 0.05), goggles, 0, 0.215, -0.15));      // goggles on helmet
+  head.add(mesh(box(0.06, 0.06, 0.08), gear, 0, 0.17, -0.2));           // NVG mount
   // arms + gun (pitch with aim)
   const arms = new THREE.Group(); arms.position.set(0, 0.55, 0); torso.add(arms);
-  arms.add(mesh(box(0.13, 0.13, 0.42), body, 0.3, -0.06, -0.15));
-  arms.add(mesh(box(0.13, 0.13, 0.42), body, -0.2, -0.08, -0.22));
+  arms.add(mesh(box(0.13, 0.13, 0.42), camo, 0.3, -0.06, -0.15));
+  arms.add(mesh(box(0.13, 0.13, 0.42), camo, -0.2, -0.08, -0.22));
+  arms.add(mesh(box(0.14, 0.06, 0.14), teamM, 0.3, -0.06, 0.02));       // armband
+  arms.add(mesh(box(0.11, 0.11, 0.1), gear, 0.3, -0.06, -0.38));        // gloves
+  arms.add(mesh(box(0.11, 0.11, 0.1), gear, -0.2, -0.08, -0.45));
   const gunHolder = new THREE.Group(); gunHolder.position.set(0.12, -0.05, -0.35); arms.add(gunHolder);
-  // shield bubble + power aura
   const shield = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), new THREE.MeshBasicMaterial({ color: 0x55aaff, transparent: true, opacity: 0.18, depthWrite: false }));
   shield.position.y = 0.95; shield.visible = false; root.add(shield);
   const aura = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.75, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff3333, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
   aura.position.y = 0.05; aura.visible = false; root.add(aura);
 
-  root.userData = { hips, legs, torso, arms, gunHolder, head, shield, aura, gunId: null, gun: null, bodyMat: body };
+  root.userData = { hips, legs, torso, arms, gunHolder, head, shield, aura, gunId: null, gun: null, bodyMat: teamM };
   return root;
 }
 
@@ -272,5 +313,77 @@ export function makeChute(team) {
     g.add(new THREE.Line(geo, lineMat));
   }
   g.visible = false;
+  return g;
+}
+
+// ---------------------------------------------------------------- insertion vehicles
+function at(parent, obj, x, y, z) { obj.position.set(x, y, z); parent.add(obj); return obj; }
+function wheel(r, w, m) { const g = new THREE.CylinderGeometry(r, r, w, 14).rotateZ(Math.PI / 2); return mesh(g, m); }
+
+export function makeJeep(team) {
+  const tc = TEAMS[team].color;
+  const g = new THREE.Group();
+  const body = new THREE.MeshStandardMaterial({ map: camoTexture(team), roughness: 0.75 });
+  const dark = mat(0x1e2019, { roughness: 0.8 });
+  const tire = mat(0x151515, { roughness: 0.95 });
+  g.add(mesh(box(2.0, 0.6, 4.2), body, 0, 0.75, 0));                // chassis
+  g.add(mesh(box(1.9, 0.45, 1.4), body, 0, 1.25, -1.35));            // hood
+  g.add(mesh(box(1.7, 0.08, 0.06), mat(0x9fb8c8, { metalness: 0.8, roughness: 0.1 }), 0, 1.75, -0.55)); // windshield frame
+  g.add(mesh(box(1.7, 0.5, 0.04), mat(0x223040, { transparent: true, opacity: 0.45 }), 0, 1.5, -0.56));
+  g.add(mesh(box(2.0, 0.15, 0.3), dark, 0, 0.6, -2.15));              // bumper
+  g.add(mesh(box(0.6, 0.06, 0.25), mat(0xfff2c0, { emissive: 0xfff2c0, emissiveIntensity: 1.2 }), 0.65, 1.1, -2.06)); // lights
+  g.add(mesh(box(0.6, 0.06, 0.25), mat(0xfff2c0, { emissive: 0xfff2c0, emissiveIntensity: 1.2 }), -0.65, 1.1, -2.06));
+  g.add(mesh(box(2.02, 0.12, 0.8), mat(tc), 0, 1.06, 0.6));           // team stripe
+  for (const [x, z] of [[1.05, -1.35], [-1.05, -1.35], [1.05, 1.35], [-1.05, 1.35]]) at(g, wheel(0.45, 0.35, tire), x, 0.45, z);
+  at(g, wheel(0.42, 0.3, tire).rotateX(Math.PI / 2), 0, 1.25, 2.2); // spare
+  // roll bar + mounted MG
+  g.add(mesh(box(1.9, 0.08, 0.08), dark, 0, 2.15, 0.55));
+  for (const sx of [-0.92, 0.92]) g.add(mesh(box(0.08, 1.1, 0.08), dark, sx, 1.6, 0.55));
+  const turret = new THREE.Group(); turret.position.set(0, 2.2, 0.55); g.add(turret);
+  turret.add(mesh(box(0.14, 0.18, 1.1), dark, 0, 0.1, -0.4));
+  turret.add(mesh(box(0.35, 0.3, 0.05), dark, 0, 0.15, -0.1));
+  g.userData = { turret };
+  return g;
+}
+
+export function makeTank(team) {
+  const tc = TEAMS[team].color;
+  const g = new THREE.Group();
+  const body = new THREE.MeshStandardMaterial({ map: camoTexture(team), roughness: 0.8, metalness: 0.15 });
+  const dark = mat(0x1d1f19, { roughness: 0.9 });
+  g.add(mesh(box(3.2, 0.9, 6.2), body, 0, 0.95, 0));                 // hull
+  g.add(mesh(box(3.0, 0.4, 1.0), body, 0, 0.75, -3.3).rotateX(-0.5)); // glacis
+  for (const sx of [-1.75, 1.75]) {
+    g.add(mesh(box(0.7, 0.9, 6.6), dark, sx, 0.55, 0));               // tracks
+    for (let i = 0; i < 6; i++) at(g, wheel(0.36, 0.72, mat(0x2a2a25)), sx, 0.42, -2.6 + i * 1.05);
+    g.add(mesh(box(0.75, 0.08, 6.6), body, sx, 1.05, 0));             // fenders
+  }
+  const turret = new THREE.Group(); turret.position.set(0, 1.4, 0.3); g.add(turret);
+  turret.add(mesh(box(2.2, 0.75, 2.6), body, 0, 0.4, 0));
+  turret.add(mesh(box(2.22, 0.15, 0.6), mat(tc), 0, 0.55, 0.9));     // team band
+  turret.add(mesh(new THREE.CylinderGeometry(0.13, 0.16, 4.2, 10).rotateX(Math.PI / 2), dark, 0, 0.45, -3.2)); // barrel
+  turret.add(mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.5, 10).rotateX(Math.PI / 2), dark, 0, 0.45, -5.2)); // muzzle brake
+  turret.add(mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.2, 12), dark, 0.5, 0.9, 0.4)); // hatch
+  turret.add(mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.6, 4), dark, -0.8, 1.5, 0.9)); // antenna
+  g.userData = { turret };
+  return g;
+}
+
+export function makeBoat(team) {
+  const tc = TEAMS[team].color;
+  const g = new THREE.Group();
+  const hullM = new THREE.MeshStandardMaterial({ map: camoTexture(team), roughness: 0.6, metalness: 0.2 });
+  const dark = mat(0x1b1d22);
+  g.add(mesh(box(1.9, 0.6, 4.6), hullM, 0, 0.2, 0.2));
+  const bow = mesh(new THREE.ConeGeometry(0.95, 1.6, 4).rotateX(-Math.PI / 2).rotateZ(Math.PI / 4), hullM, 0, 0.2, -2.9); bow.scale.y = 0.45; g.add(bow);
+  g.add(mesh(box(1.95, 0.25, 4.6), mat(0x222222), 0, 0.6, 0.2));     // inflatable collar
+  g.add(mesh(box(1.96, 0.08, 1.4), mat(tc), 0, 0.75, 1.2));           // team stripe
+  g.add(mesh(box(0.9, 0.5, 0.6), dark, 0, 0.75, -0.6));              // console
+  g.add(mesh(box(0.5, 0.8, 0.5), dark, 0, 0.6, 2.7));                // outboard motor
+  const turret = new THREE.Group(); turret.position.set(0, 1.25, -1.6); g.add(turret);
+  turret.add(mesh(box(0.12, 0.16, 1.0), dark, 0, 0, -0.4));
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }));
+  wake.position.set(0, -0.05, 5.2); g.add(wake);
+  g.userData = { turret, wake };
   return g;
 }

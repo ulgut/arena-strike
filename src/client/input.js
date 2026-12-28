@@ -1,6 +1,9 @@
 // Keyboard / mouse / gamepad input. Produces per-player input objects and applies look rotation.
 import { WEAPONS } from '../sim/weapons.js';
 import { COMMANDS, EMOTES } from '../sim/constants.js';
+import { INSERTIONS } from '../sim/vehicles.js';
+
+export function insertionPref() { const v = localStorage.getItem('fpsg1.ins'); return INSERTIONS.some(i => i.id === v) ? v : 'heli'; }
 
 export const HELP = 'WASD move · mouse/trackpad aim · click fire · right-click / E aim · Space jump · Shift/C crouch · R reload · Q switch · G grenade · V camera · hold T commands · hold B emotes · Tab scores';
 
@@ -157,6 +160,7 @@ export class P1Controller {
       inp.gren = I.tap('KeyG');
       inp.cam = I.tap('KeyV');
     }
+    if (!p.alive) for (let i = 0; i < INSERTIONS.length; i++) if (I.tap('Digit' + (i + 1))) { inp.ins = INSERTIONS[i].id; localStorage.setItem('fpsg1.ins', inp.ins); }
     inp.zoom = this.ads;
     inp.crouch = this.crouchT || I.k('ShiftLeft');
     I.mouse.wheel = 0;

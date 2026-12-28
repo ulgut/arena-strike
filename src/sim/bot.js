@@ -204,7 +204,7 @@ class BotBrain {
       // frag grenades: lob at targets in mid range (more often if they're camping behind cover)
       if (p.gren > 0 && dist > 9 && dist < 30 && now > (this.grenT || 0) && now - this.seenSince > lvl.reaction) {
         this.grenT = now + 3 + Math.random() * 5;
-        if (Math.random() < 0.35 + lvl.jumpRate * 0.3) {
+        if (Math.random() < (lvl.grenades ?? (0.35 + lvl.jumpRate * 0.3))) {
           const d = throwDir([ex, ey, ez], tgt.x, tgt.y + 0.2, tgt.z);
           if (d) { input.gren = true; input.throwDir = d; }
         }

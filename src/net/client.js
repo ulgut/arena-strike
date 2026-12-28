@@ -6,7 +6,8 @@ import { makePickups } from '../sim/game.js';
 import { movePlayer } from '../sim/movement.js';
 import { WEAPONS, defaultLoadout, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
 import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP, FREEFALL_T } from '../sim/constants.js';
-import { P1Controller, HELP } from '../client/input.js';
+import { P1Controller, HELP, insertionPref } from '../client/input.js';
+import { measure, samplePath } from '../sim/vehicles.js';
 
 const INTERP = 0.1;      // seconds of interpolation delay for remote players
 const SEND_HZ = 30;
@@ -40,12 +41,14 @@ export class ClientSession {
     const { renderer, hud } = app;
     renderer.setViews(this.localIds); renderer.loadMap(this.map); renderer.setPickups(this.pickups);
     hud.setViews(this.localIds, ['']); hud.setMap(this.map);
+    this.setInsertion(insertionPref());
   }
 
   get state() { return this; }
   get time() { return now() + this.offset; }
   isLocal(id) { return id === this.myId; }
   revealedFor() { return this.rv; }
+  setInsertion(k) { this.link.send({ t: 'ins', k }); }
 
   addPlayer(r) {
     if (this.players.has(r.id)) return;
@@ -92,7 +95,7 @@ export class ClientSession {
         if (!alive && me.alive) me.alive = false;
         continue;
       }
-      p.alive = !!alive; p.wid = w; p.dual = !!(flags & 128); p.drop = !!(flags & 256); p.dropFree = flags & 512 ? 1 : 0;
+      p.alive = !!alive; p.wid = w; p.dual = !!(flags & 128); p.drop = !!(flags & 256); p.dropFree = flags & 512 ? 1 : 0; p.riding = !!(flags & 1024);
       p.zoom = !!(flags & 1); p.onGround = !!(flags & 2); p.crouch = !!(flags & 4);
       const t = this.time;
       p.protectUntil = flags & 8 ? t + 1 : 0;
@@ -118,7 +121,8 @@ export class ClientSession {
         case 'spawn':
           if (e.id === this.myId) {
             Object.assign(me, { x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, yaw: e.yaw, pitch: 0, alive: true, onGround: true, crouch: false,
-              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: !!e.drop, dropFree: FREEFALL_T, gren: 2, camCd: 0 });
+              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: !!e.drop, dropFree: FREEFALL_T, gren: 2, camCd: 0,
+              ride: e.ride ? { ...e.ride, cum: measure(e.ride.path), armor: 1 } : null });
           } else {
             const p = this.players.get(e.id);
             if (p) Object.assign(p, { x: e.x, y: e.y, z: e.z, yaw: e.yaw, alive: true, _snapTo: true });
@@ -136,6 +140,7 @@ export class ClientSession {
             else { me.weapons[0] = makeWeaponState(e.w); me.cur = 0; me.swapUntil = this.time + 0.3; }
           }
           break;
+        case 'dismount': if (e.id === this.myId) { me.ride = null; Object.assign(me, { x: e.x, y: e.y, z: e.z, vy: 2, onGround: false }); } break;
         case 'pkup': if (this.pickups[e.i]) this.pickups[e.i].active = e.active; break;
         case 'nukeboom': this.nuke = { team: e.team, at: this.time, done: true }; break;
         case 'over': this.over = true; this.winner = e.winner; if (e.scores) this.teamScores = e.scores; break;
@@ -172,11 +177,16 @@ export class ClientSession {
     const me = this.me;
     const t = this.time;
     const inp = this.ctrl.poll(me, dt);
+    if (inp.ins) this.setInsertion(inp.ins);
     if (me.alive && !this.over) {
       // substep movement for stable collisions
       const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
       const speedMul = (me.power.speed > t ? 1.4 : 1) * (inp.zoom ? 0.7 : 1);
-      for (let i = 0; i < steps; i++) movePlayer(this.world, me, inp.fwd, inp.strafe, inp.jump && i === 0, dt / steps, speedMul, inp.crouch);
+      if (me.ride) {
+        const s = samplePath(me.ride, Math.min(t, me.ride.until));
+        me.vx = (s.x - me.x) / Math.max(dt, 1e-3); me.vz = (s.z - me.z) / Math.max(dt, 1e-3);
+        me.x = s.x; me.y = s.y + me.ride.seat; me.z = s.z; me.onGround = true;
+      } else for (let i = 0; i < steps; i++) movePlayer(this.world, me, inp.fwd, inp.strafe, inp.jump && i === 0, dt / steps, speedMul, inp.crouch);
       const w = me.weapons[me.cur];
       me.zoom = !!inp.zoom && t >= (me.swapUntil || 0) && !w.reloadUntil;
       const aim = forwardFrom(me.yaw, me.pitch);

@@ -82,7 +82,6 @@ function bunker(b, half, mat, tint) {
   // flank walls only; the diagonal toward the map centre stays open
   b(c - 15, c - 22, c - 6, c - 21, 0, 3, mat, tint);
   b(c - 22, c - 15, c - 21, c - 6, 0, 3, mat, tint);
-  b(c - 19, c - 19, c - 17.5, c - 17.5, 0, 1.2, 'crate');
 }
 
 // ------------------------------------------------------------------ FOUNDRY
@@ -170,6 +169,10 @@ function foundry() {
   return {
     id: 'foundry', name: 'Foundry', desc: 'Industrial yard: container maze, central tower with sniper nest, loading pits.',
     size, floorY: -4, boxes: m.boxes, spawns: cornerSpawns(half),
+    water: [
+      { minX: -20, maxX: 20, minZ: 34, maxZ: 48, y: -3.2, routes: [[[-11, 36.5], [14, 36.5]]] },
+      { minX: -20, maxX: 20, minZ: -48, maxZ: -34, y: -3.2, routes: [[[-11, -36.5], [14, -36.5]]] },
+    ],
     pickups: [
       { kind: 'weapon', w: 'sniper', x: 0, z: 4 , y: 9 },
       { kind: 'weapon', w: 'shotgun', x: 0, z: -40, y: -4 },
@@ -295,7 +298,6 @@ function neon() {
   S(42, -3, 50, 3, '+x', -4, 0, 'concrete');
   B(-20, -3, 20, 3, -0.4, 0, 'concrete', 0x55585e);
   B(-30, -3, -29, -2, -4, -2.5, 'crate'); B(28, 1.5, 29.5, 3, -4, -2.5, 'crate');
-  B(-6, -3, -5, 3, -4, -3, 'concrete', 0x777777);
   B(10, -2.6, 11, -1.6, -4, -2.2, 'metal', 0x335577);
   // neon strip lights in tunnel
   B(-20, -3, 20, -2.9, -1.2, -1.0, 'neon', 0x00e5ff, { noCollide: true });
@@ -348,8 +350,9 @@ function neon() {
   Q((b) => bunker(b, half, 'brick', 0xb09098));
 
   return {
-    id: 'neon', name: 'Neon District', desc: 'Night city: rooftops, sky bridges and a subway tunnel under the main street.',
+    id: 'neon', name: 'Neon District', desc: 'Night city: rooftops, sky bridges and a flooded subway tunnel under the main street.',
     size, floorY: -4, boxes: m.boxes, spawns: cornerSpawns(half),
+    water: [{ minX: -50, maxX: 50, minZ: -3, maxZ: 3, y: -3.3, routes: [[[-40, 0.4], [-6, 0.4]], [[40, 0], [13, 0]]] }],
     pickups: [
       { kind: 'weapon', w: 'shotgun', x: 0, z: 0, y: -4 },
       { kind: 'weapon', w: 'sniper', x: 29, z: 0, y: 8 }, { kind: 'weapon', w: 'sniper', x: -29, z: 0, y: 8 },

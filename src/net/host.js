@@ -1,13 +1,13 @@
 // Host session: runs the authoritative Game in this browser, relays state to every connected player.
 import { Game } from '../sim/game.js';
-import { P1Controller, HELP, latch } from '../client/input.js';
+import { P1Controller, HELP, latch, insertionPref } from '../client/input.js';
 
 const SNAP_HZ = 20;
 const r2 = v => Math.round(v * 100) / 100;
 
 export function packPlayer(p, now) {
   const flags = (p.zoom ? 1 : 0) | (p.onGround ? 2 : 0) | (p.crouch ? 4 : 0) | (p.protectUntil > now ? 8 : 0) |
-    (p.power.speed > now ? 16 : 0) | (p.power.damage > now ? 32 : 0) | (p.power.rapid > now ? 64 : 0) | (p.dual ? 128 : 0) | (p.drop ? 256 : 0) | (p.drop && p.dropFree > 0 ? 512 : 0);
+    (p.power.speed > now ? 16 : 0) | (p.power.damage > now ? 32 : 0) | (p.power.rapid > now ? 64 : 0) | (p.dual ? 128 : 0) | (p.drop ? 256 : 0) | (p.drop && p.dropFree > 0 ? 512 : 0) | (p.ride ? 1024 : 0);
   return [p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), Math.ceil(p.hp), Math.ceil(p.shield), p.alive ? 1 : 0,
     p.weapons[p.cur].id, flags, p.kills, p.deaths, p.streak, p.bestStreak, r2(p.vx), r2(p.vz), p.maxHp];
 }
@@ -23,6 +23,7 @@ export class HostSession {
       else { g.addPlayer({ id: m.id, name: m.name, team: Math.min(m.team, cfg.teams - 1), ctrl: 'remote' }); this.links.set(m.id, m.link); }
     }
     g.fillBots(cfg.teamSize);
+    g.setInsertion('h', insertionPref());
     this.localIds = ['h'];
     this.ctrl = new P1Controller(app.input, 0);
     this.snapT = 0;
@@ -73,13 +74,14 @@ export class HostSession {
       case 'g': g.remoteGadget(id, m); break;
       case 'cmd': g.command(g.players.get(id), String(m.c), Array.isArray(m.d) ? m.d : null); break;
       case 'emote': g.emote(g.players.get(id), String(m.e)); break;
+      case 'ins': g.setInsertion(id, String(m.k)); break;
     }
   }
 
   frame(dt) {
     const g = this.game;
     const me = g.players.get('h');
-    if (me) { const inp = latch(me.input, this.ctrl.poll(me, dt)); me.input = me.alive ? inp : {}; }
+    if (me) { const inp = latch(me.input, this.ctrl.poll(me, dt)); if (inp.ins) g.setInsertion('h', inp.ins); me.input = me.alive ? inp : {}; }
     g.update(dt);
     const evs = g.drainEvents();
     this.app.handleEvents(evs, g, this);

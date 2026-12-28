@@ -32,6 +32,7 @@ export const TEAMS = [
 
 // Bot difficulty: HP is intentionally above a human's 100 so bots are "kinda hard to kill".
 export const BOT_LEVELS = {
+  easy:   { hp: 100, reaction: 0.85, aimErr: 0.09,  turn: 3,   jumpRate: 0.08, headChance: 0.03, grenades: 0.1 },
   normal: { hp: 125, reaction: 0.5,  aimErr: 0.05,  turn: 4.5, jumpRate: 0.25, headChance: 0.1 },
   hard:   { hp: 150, reaction: 0.32, aimErr: 0.032, turn: 6.5, jumpRate: 0.45, headChance: 0.2 },
   insane: { hp: 180, reaction: 0.2,  aimErr: 0.02,  turn: 9,   jumpRate: 0.6,  headChance: 0.3 },

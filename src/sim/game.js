@@ -9,7 +9,8 @@ import { movePlayer } from './movement.js';
 import { NavGraph } from './nav.js';
 import { MAP_BY_ID } from './maps.js';
 import { botUpdate } from './bot.js';
-import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables } from './gadgets.js';
+import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode } from './gadgets.js';
+import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS } from './vehicles.js';
 
 const navCache = new Map();
 export function getNav(mapId, world) {
@@ -50,12 +51,16 @@ export class Game {
     this.nextId = 1;
     this.usedNames = new Set();
     initGadgets(this);
+    initVehicles(this);
     this.helis = {};
   }
 
   // fraction of a tick elapsed since the last step (for render interpolation)
   get alpha() { return this.acc / TICK; }
-  get ents() { return entities(this); }
+  get ents() { return entities(this).concat(vehicleEnts(this)); }
+  explodeAt(x, y, z, r, dmg, owner, wid) { explode(this, x, y, z, r, dmg, owner, wid); }
+  setInsertion(id, k) { const p = this.players.get(id); if (p && INSERTIONS.some(i => i.id === k)) p.insertion = k; }
+  inWater(p) { for (const w of this.map.water || []) if (p.x > w.minX && p.x < w.maxX && p.z > w.minZ && p.z < w.maxZ && p.y < w.y - 0.2) return true; return false; }
   revealedFor(team) { return this.revealed[team]; }
 
   ensureNav() { if (!this.nav) this.nav = getNav(this.mapId, this.world); return this.nav; }
@@ -123,8 +128,8 @@ export class Game {
       }
       if (p.ctrl === 'local' || p.ctrl === 'bot') {
         const inp = p.input;
-        const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1);
-        movePlayer(this.world, p, inp.fwd || 0, inp.strafe || 0, !!inp.jump, dt, speedMul, !!inp.crouch);
+        const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (this.inWater(p) ? 0.72 : 1);
+        if (!p.ride) movePlayer(this.world, p, inp.fwd || 0, inp.strafe || 0, !!inp.jump, dt, speedMul, !!inp.crouch);
         const w = p.weapons[p.cur];
         p.zoom = !!inp.zoom && now >= (p.swapUntil || 0) && !w.reloadUntil;
         if (!this.over) {
@@ -145,6 +150,7 @@ export class Game {
     }
     for (const p of this.players.values()) if (p.landed) { p.landed = false; this.events.push({ type: 'land', id: p.id, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) }); }
     stepGadgets(this, dt);
+    stepVehicles(this, dt);
     if (this.timers && this.timers.length) {
       const due = this.timers.filter(t => t.at <= now);
       this.timers = this.timers.filter(t => t.at > now);
@@ -246,6 +252,7 @@ export class Game {
     if (this.time < target.protectUntil) return;
     if (attacker && attacker.team === target.team && attacker !== target) return;
     if (attacker && attacker.power.damage > this.time) amount *= 1.5;
+    if (target.ride) amount *= target.ride.armor;
     amount = Math.round(amount);
     let rest = amount;
     if (target.shield > 0) { const a = Math.min(target.shield, rest); target.shield -= a; rest -= a; }
@@ -261,6 +268,7 @@ export class Game {
   kill(victim, killer, weaponId, head) {
     victim.alive = false;
     victim.hp = 0;
+    victim.ride = null;
     victim.killedBy = killer && killer !== victim ? killer.id : null;
     victim.deaths++;
     victim.streak = 0;
@@ -380,8 +388,13 @@ export class Game {
     });
     p.weapons = p.isBot ? botLoadout() : defaultLoadout();
     resetPlayerGadgets(p);
+    p.ride = null;
+    const ins = p.isBot ? botInsertion(this) : (p.insertion || 'heli');
+    if (ins !== 'heli' && startRide(this, p, ins, zone)) p.protectUntil = p.ride.until + 1;
     if (p.bot) p.bot.reset();
-    this.events.push({ type: 'spawn', id: p.id, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: p.yaw, sq: p.sq, pu: p.protectUntil, drop: p.drop ? 1 : 0 });
+    const v = p.ride && this.vehicles.find(x => x.id === p.ride.id);
+    this.events.push({ type: 'spawn', id: p.id, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: p.yaw, sq: p.sq, pu: p.protectUntil, drop: p.drop ? 1 : 0,
+      ride: v ? { v: v.id, kind: v.kind, path: v.path.map(q => q.map(n => +n.toFixed(2))), t0: v.t0, dur: v.dur, seat: v.spec.seat, until: p.ride.until } : null });
   }
 
   checkPickups(p) {
@@ -413,6 +426,7 @@ export class Game {
   applyRemoteState(id, s) {
     const p = this.players.get(id);
     if (!p || p.ctrl !== 'remote' || !p.alive || (s.sq != null && s.sq !== p.sq)) return;
+    if (p.ride) { p.yaw = s.yaw; p.pitch = s.pitch; p.zoom = !!s.zm; return; }  // host drives riders
     // light sanity: ignore absurd teleports (except shortly after spawn)
     const jump = Math.hypot(s.x - p.x, s.z - p.z);
     if (jump > 12 && this.time - (p.protectUntil - SPAWN_PROTECT) > 1) return;
