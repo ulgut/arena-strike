@@ -1,0 +1,371 @@
+// Map definitions. Everything is axis-aligned boxes so collision, raycasts and nav stay simple.
+// Spawns: 4 corner zones. In 2-team games team 0 = west corners, team 1 = east corners.
+
+function builder(size, floorY = 0) {
+  const boxes = [];
+  const half = size / 2;
+  const B = (x0, z0, x1, z1, y0, y1, mat, tint, extra) => {
+    boxes.push({
+      minX: Math.min(x0, x1), maxX: Math.max(x0, x1),
+      minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1),
+      minY: Math.min(y0, y1), maxY: Math.max(y0, y1),
+      mat, tint, ...(extra || {}),
+    });
+  };
+  // Solid stairs over footprint; dir: '+x','-x','+z','-z' = direction of ascent.
+  const S = (x0, z0, x1, z1, dir, y0, y1, mat = 'concrete', tint) => {
+    const ax = dir[1], sgn = dir[0] === '+' ? 1 : -1;
+    const lo = ax === 'x' ? Math.min(x0, x1) : Math.min(z0, z1);
+    const hi = ax === 'x' ? Math.max(x0, x1) : Math.max(z0, z1);
+    const n = Math.max(1, Math.round(hi - lo));
+    const rise = (y1 - y0) / n;
+    for (let i = 0; i < n; i++) {
+      const a = sgn > 0 ? lo + i : hi - i - 1;
+      const top = y0 + rise * (i + 1);
+      if (ax === 'x') B(a, z0, a + 1, z1, y0, top, mat, tint, { stair: 1 });
+      else B(x0, a, x1, a + 1, y0, top, mat, tint, { stair: 1 });
+    }
+  };
+  // Mirror helper: run fn for each quadrant with transformed B/S.
+  const Q = (fn, quads = [[1, 1], [-1, 1], [1, -1], [-1, -1]]) => {
+    for (const [sx, sz] of quads) {
+      const b = (x0, z0, x1, z1, y0, y1, mat, tint, extra) => B(x0 * sx, z0 * sz, x1 * sx, z1 * sz, y0, y1, mat, tint, extra);
+      const s = (x0, z0, x1, z1, dir, y0, y1, mat, tint) => {
+        const sg = dir[1] === 'x' ? sx : sz;
+        const nd = (dir[0] === '+' ? sg : -sg) > 0 ? '+' + dir[1] : '-' + dir[1];
+        S(x0 * sx, z0 * sz, x1 * sx, z1 * sz, nd, y0, y1, mat, tint);
+      };
+      fn(b, s, sx, sz);
+    }
+  };
+  // Ground slab covering the map except for rectangular holes (pits), top at y=0.
+  const ground = (holes, mat) => {
+    const xs = new Set([-half, half]), zs = new Set([-half, half]);
+    for (const h of holes) { xs.add(h[0]); xs.add(h[2]); zs.add(h[1]); zs.add(h[3]); }
+    const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
+    for (let j = 0; j < Z.length - 1; j++) {
+      let run = null;
+      for (let i = 0; i < X.length - 1; i++) {
+        const cx = (X[i] + X[i + 1]) / 2, cz = (Z[j] + Z[j + 1]) / 2;
+        const inHole = holes.some(h => cx > h[0] && cx < h[2] && cz > h[1] && cz < h[3]);
+        if (!inHole) { if (run === null) run = X[i]; }
+        if (inHole || i === X.length - 2) {
+          const end = inHole ? X[i] : X[i + 1];
+          if (run !== null && end > run) B(run, Z[j], end, Z[j + 1], floorY, 0, mat, undefined, { ground: 1 });
+          run = null;
+        }
+      }
+    }
+  };
+  const walls = (h, mat, tint) => {
+    B(-half, -half, half, -half + 1, floorY, h, mat, tint);
+    B(-half, half - 1, half, half, floorY, h, mat, tint);
+    B(-half, -half + 1, -half + 1, half - 1, floorY, h, mat, tint);
+    B(half - 1, -half + 1, half, half - 1, floorY, h, mat, tint);
+  };
+  return { boxes, B, S, Q, ground, walls, half };
+}
+
+function cornerSpawns(half, inset = 10) {
+  const c = half - inset;
+  const zone = (sx, sz) => [
+    { x: sx * c, z: sz * c }, { x: sx * (c - 5), z: sz * c }, { x: sx * c, z: sz * (c - 5) },
+    { x: sx * (c - 4), z: sz * (c - 4) }, { x: sx * (c - 8), z: sz * (c - 2) }, { x: sx * (c - 2), z: sz * (c - 8) },
+  ];
+  // team zones: 0 NW, 1 SE, 2 NE, 3 SW
+  return [zone(-1, -1), zone(1, 1), zone(1, -1), zone(-1, 1)];
+}
+
+// Spawn bunker: two L walls with gaps around a corner zone.
+function bunker(b, half, mat, tint) {
+  const c = half - 1;
+  b(c - 20, c - 22, c - 12, c - 21, 0, 3, mat, tint);
+  b(c - 7, c - 22, c - 2, c - 21, 0, 3, mat, tint);
+  b(c - 22, c - 20, c - 21, c - 12, 0, 3, mat, tint);
+  b(c - 22, c - 7, c - 21, c - 2, 0, 3, mat, tint);
+  b(c - 19, c - 19, c - 17.5, c - 17.5, 0, 1.2, 'crate');
+}
+
+// ------------------------------------------------------------------ FOUNDRY
+function foundry() {
+  const size = 140;
+  const m = builder(size, -4);
+  const { B, S, Q, half } = m;
+  const pits = [[-20, -48, 20, -34], [-20, 34, 20, 48], [-48, -6, -34, 6], [34, -6, 48, 6]];
+  m.ground(pits, 'concrete');
+  m.walls(12, 'concrete', 0x9aa0a6);
+
+  // pits: stairs down at both ends + crates for cover
+  for (const sz of [-1, 1]) {
+    S(-20, sz * 35, -12, sz * 38, '-x', -4, 0, 'metal');
+    S(12, sz * 44, 20, sz * 47, '+x', -4, 0, 'metal');
+    B(-4, sz * 40, -2.5, sz * 41.5, -4, -2.5, 'crate');
+    B(4, sz * 38, 5.5, sz * 39.5, -4, -2.5, 'crate');
+    B(4, sz * 38, 5.5, sz * 39.5, -2.5, -1, 'crate');
+    B(-9, sz * 45, -7, sz * 47, -4, -2.6, 'crate');
+  }
+  for (const sx of [-1, 1]) {
+    S(sx * 35, -6, sx * 38, 2, sx > 0 ? '-z' : '-z', -4, 0, 'metal');
+    B(sx * 41, -1, sx * 42.5, 0.5, -4, -2.5, 'crate');
+    B(sx * 44, 3, sx * 46, 5, -4, -2.6, 'crate');
+  }
+
+  // central tower (y=5) + upper nest (y=9)
+  B(-10, -10, 10, 10, 4.4, 5, 'metal', 0x7d8590);
+  for (const [x, z] of [[-10, -10], [8, -10], [-10, 8], [8, 8]]) B(x, z, x + 2, z + 2, -4 + 4, 4.4, 'concrete');
+  S(10, -2, 20, 2, '-x', 0, 5, 'metal');
+  S(-20, -2, -10, 2, '+x', 0, 5, 'metal');
+  // rails on tower edges with gaps for stairs/bridges
+  for (const sz of [-1, 1]) { B(-10, sz * 10, -3, sz * 9.6, 5, 6.1, 'metal', 0x5b6570); B(3, sz * 10, 10, sz * 9.6, 5, 6.1, 'metal', 0x5b6570); }
+  for (const sx of [-1, 1]) { B(sx * 10, -10, sx * 9.6, -3, 5, 6.1, 'metal', 0x5b6570); B(sx * 10, 3, sx * 9.6, 10, 5, 6.1, 'metal', 0x5b6570); }
+  B(-4, 0, 4, 8, 8.5, 9, 'metal', 0x6d7680);
+  for (const [x, z] of [[-4, 0], [3.4, 0], [-4, 7.4], [3.4, 7.4]]) B(x, z, x + 0.6, z + 0.6, 5, 8.5, 'metal', 0x444c55);
+  S(-1, -8, 1, 0, '+z', 5, 9, 'metal');
+  B(-4, 7.6, 4, 8, 9, 10, 'metal', 0x5b6570);
+  B(-4, 0, -3.6, 8, 9, 10, 'metal', 0x5b6570);
+  B(3.6, 0, 4, 8, 9, 10, 'metal', 0x5b6570);
+  // cover under tower
+  B(-5, -6, -2, -4.5, 0, 1.3, 'concrete', 0xb0b4b8);
+  B(2, 4.5, 5, 6, 0, 1.3, 'concrete', 0xb0b4b8);
+  B(-1, -1, 1, 1, 0, 2.2, 'crate');
+
+  // bridges north/south from tower to crane decks above the pits
+  for (const sz of [-1, 1]) {
+    B(-2, sz * 10, 2, sz * 30, 4.4, 5, 'metal', 0x7d8590);
+    B(-8, sz * 30, 8, sz * 44, 4.4, 5, 'metal', 0x7d8590);
+    for (const [x, z] of [[-8, 30], [6, 30], [-8, 42], [6, 42]]) B(x, sz * z, x + 2, sz * (z + 2), -4, 4.4, 'concrete');
+    S(8, sz * 30, 18, sz * 32, '-x', 0, 5, 'metal');
+    B(-8, sz * 44, 8, sz * 43.6, 5, 6.1, 'metal', 0x5b6570);
+    B(-6, sz * 36, -3, sz * 37.5, 5, 6.3, 'crate');
+  }
+
+  // containers, mirrored per quadrant
+  const tints = [0xb5452f, 0x2f6db5, 0x3f8f4a, 0xd0812a, 0x8a3fb5];
+  Q((b, s, sx, sz) => {
+    const t = tints[(sx + 1 + (sz + 1) * 2) % tints.length];
+    b(24, 14, 36, 16.5, 0, 2.5, 'container', t);
+    b(24, 20, 26.5, 32, 0, 2.5, 'container', tints[(sx + sz + 4) % 5]);
+    b(40, 18, 52, 20.5, 0, 2.5, 'container', 0x2f6db5);
+    b(40, 18, 46, 20.5, 2.5, 5, 'container', 0xb5452f);
+    s(52, 18, 57, 20.5, '-x', 0, 2.5, 'metal');
+    b(44, 30, 46.5, 42, 0, 2.5, 'container', 0x3f8f4a);
+    b(30, 50, 42, 52.5, 0, 2.5, 'container', 0xd0812a);
+    b(56, 28, 58.5, 40, 0, 2.5, 'container', t);
+    // crates & barriers
+    b(30, 26, 31.5, 27.5, 0, 1.5, 'crate');
+    b(31.5, 26, 33, 27.5, 0, 1.5, 'crate');
+    b(30, 26, 31.5, 27.5, 1.5, 3, 'crate');
+    b(14, 24, 17, 24.8, 0, 1.1, 'concrete', 0xc9c2a8);
+    b(20, 40, 23, 40.8, 0, 1.1, 'concrete', 0xc9c2a8);
+    b(52, 8, 52.8, 11, 0, 1.1, 'concrete', 0xc9c2a8);
+    b(60, 12, 61.5, 13.5, 0, 1.5, 'crate');
+    b(12, 56, 13.5, 57.5, 0, 1.5, 'crate');
+    // wall-side catwalk with stairs (east/west walls)
+    b(64, 14, 69, 30, 3.4, 4, 'metal', 0x6d7680);
+    s(64, 30, 69, 38, '-z', 0, 4, 'metal');
+    b(64, 14, 64.4, 30, 4, 5, 'metal', 0x5b6570);
+    b(64.5, 14, 66, 15, 0, 3.4, 'concrete');
+  });
+  Q((b) => bunker(b, half, 'concrete', 0xa8adb3));
+
+  return {
+    id: 'foundry', name: 'Foundry', desc: 'Industrial yard: container maze, central tower with sniper nest, loading pits.',
+    size, floorY: -4, boxes: m.boxes, spawns: cornerSpawns(half),
+    pickups: [
+      { kind: 'weapon', w: 'sniper', x: 0, z: 4 , y: 9 },
+      { kind: 'weapon', w: 'shotgun', x: 0, z: -40, y: -4 },
+      { kind: 'weapon', w: 'shotgun', x: 0, z: 40, y: -4 },
+      { kind: 'weapon', w: 'smg', x: -41, z: 0, y: -4 },
+      { kind: 'weapon', w: 'smg', x: 41, z: 0, y: -4 },
+      { kind: 'weapon', w: 'sniper', x: 66.5, z: 22 },
+      { kind: 'weapon', w: 'sniper', x: -66.5, z: -22 },
+      { kind: 'health', x: 6, z: -6, y: 5 }, { kind: 'health', x: 30, z: 30 }, { kind: 'health', x: -30, z: -30 },
+      { kind: 'health', x: 30, z: -30 }, { kind: 'health', x: -30, z: 30 }, { kind: 'health', x: 0, z: 37 }, { kind: 'health', x: 0, z: -37 },
+    ],
+    theme: {
+      skyTop: 0x5f7fa6, skyBottom: 0xcfd8e0, fog: 0xbfc8d0, fogNear: 50, fogFar: 260,
+      sun: 0xfff1dc, sunInt: 2.4, sunDir: [0.5, 0.9, 0.3], hemiSky: 0xbcd3ec, hemiGround: 0x6b6256, hemiInt: 1.1,
+      floorMat: 'concrete', floorTint: 0x8c9096,
+    },
+  };
+}
+
+// ------------------------------------------------------------------ CANYON RUINS
+function canyon() {
+  const size = 150;
+  const m = builder(size, -3);
+  const { B, S, Q, half } = m;
+  m.ground([[-14, -14, 14, 14]], 'sand');
+  m.walls(14, 'rock', 0xa0704a);
+  // sunken plaza stairs on 4 sides
+  S(-3, -14, 3, -8, '-z', -3, 0, 'sandstone'); S(-3, 8, 3, 14, '+z', -3, 0, 'sandstone');
+  S(-14, -3, -8, 3, '-x', -3, 0, 'sandstone'); S(8, -3, 14, 3, '+x', -3, 0, 'sandstone');
+  B(-1.5, -1.5, 1.5, 1.5, -3, 4, 'sandstone', 0xd8b98a); // obelisk
+  Q((b) => {
+    b(5, 5, 8, 6, -3, -1.8, 'sandstone', 0xc9a77a);
+    b(8, 4, 9, 8, -3, -1.8, 'sandstone', 0xc9a77a);
+    b(11.5, 6, 12.5, 7, -3, 1, 'sandstone'); // broken columns in pit edge
+  });
+  // pillars ring around plaza
+  Q((b) => {
+    b(16, 16, 17.5, 17.5, 0, 5, 'sandstone', 0xe0c497);
+    b(16, 6, 17.5, 7.5, 0, 3, 'sandstone', 0xe0c497);
+    b(6, 16, 7.5, 17.5, 0, 2, 'sandstone', 0xe0c497);
+  });
+
+  // Mesas at mid-edges (height 4) with stairs + ruins on top
+  const mesa = (rot) => {
+    // defined for the north mesa (z negative), rotated for others
+    const r = (x, z) => rot === 0 ? [x, z] : rot === 1 ? [-z, x] : rot === 2 ? [-x, -z] : [z, -x];
+    const box = (x0, z0, x1, z1, y0, y1, mat, tint) => { const a = r(x0, z0), c = r(x1, z1); B(a[0], a[1], c[0], c[1], y0, y1, mat, tint); };
+    const dirs = ['+z', '-x', '-z', '+x'];
+    const st = (x0, z0, x1, z1, y0, y1, mat) => { const a = r(x0, z0), c = r(x1, z1); S(a[0], a[1], c[0], c[1], dirs[rot], y0, y1, mat); };
+    box(-14, -62, 14, -40, 0, 4, 'rock', 0xb07a50);
+    // stairs facing the center: ascend toward -z (i.e., toward mesa) => in local frame '-z'
+    const a = r(-2, -40), c = r(2, -32);
+    S(a[0], a[1], c[0], c[1], ['-z', '+x', '+z', '-x'][rot], 0, 4, 'sandstone');
+    const a2 = r(-24, -50), c2 = r(-14, -47);
+    S(a2[0], a2[1], c2[0], c2[1], ['+x', '+z', '-x', '-z'][rot], 0, 4, 'sandstone');
+    // ruins on top
+    box(-10, -58, -2, -57, 4, 7, 'sandstone', 0xd8b98a);
+    box(2, -58, 10, -57, 4, 6, 'sandstone', 0xd8b98a);
+    box(-10, -57, -9, -50, 4, 7, 'sandstone', 0xd8b98a);
+    box(9, -57, 10, -52, 4, 5.5, 'sandstone', 0xd8b98a);
+    box(-4, -46, 4, -45, 4, 5.2, 'sandstone', 0xd8b98a);
+    box(-1, -53, 1, -51, 4, 5.5, 'crate');
+    void st;
+  };
+  for (let rot = 0; rot < 4; rot++) mesa(rot);
+
+  // quadrant temples: 2-level ruin with roof at 5 and stairs
+  Q((b, s) => {
+    b(28, 28, 44, 29, 0, 5, 'sandstone', 0xcfae80);
+    b(28, 43, 36, 44, 0, 5, 'sandstone', 0xcfae80);
+    b(40, 43, 44, 44, 0, 5, 'sandstone', 0xcfae80);
+    b(28, 29, 29, 34, 0, 5, 'sandstone', 0xcfae80);
+    b(28, 38, 29, 43, 0, 5, 'sandstone', 0xcfae80);
+    b(43, 29, 44, 43, 0, 5, 'sandstone', 0xcfae80);
+    b(28, 28, 44, 36, 4.5, 5, 'sandstone', 0xbf9d70); // half roof
+    b(36, 36, 44, 44, 4.5, 5, 'sandstone', 0xbf9d70);
+    b(28, 28, 44, 28.4, 5, 6, 'sandstone', 0xcfae80);
+    b(32, 31, 34, 33, 0, 1.4, 'crate');
+    b(38, 39, 40, 41, 0, 1.2, 'sandstone');
+    // outside stairs to roof
+    s(44, 30, 53, 33, '-x', 0, 4.5, 'sandstone');
+    // boulders and broken walls
+    b(22, 52, 26, 56, 0, 2.2, 'rock', 0xa36d45);
+    b(54, 22, 57, 26, 0, 1.6, 'rock', 0xa36d45);
+    b(50, 50, 52, 52, 0, 3.5, 'rock', 0x99643e);
+    b(20, 36, 21, 42, 0, 1.6, 'sandstone', 0xd8b98a);
+    b(36, 20, 42, 21, 0, 1.6, 'sandstone', 0xd8b98a);
+    b(60, 40, 62, 42, 0, 1.4, 'crate');
+    b(40, 60, 42, 62, 0, 1.4, 'crate');
+    b(24, 6, 26, 8, 0, 2, 'rock', 0xa36d45);
+    b(6, 26, 8, 28, 0, 2, 'rock', 0xa36d45);
+  });
+  Q((b) => bunker(b, half, 'sandstone', 0xcaa577));
+
+  return {
+    id: 'canyon', name: 'Canyon Ruins', desc: 'Desert ruins: four mesas, temple rooftops and a sunken plaza.',
+    size, floorY: -3, boxes: m.boxes, spawns: cornerSpawns(half),
+    pickups: [
+      { kind: 'weapon', w: 'shotgun', x: 0, z: 6, y: -3 },
+      { kind: 'weapon', w: 'sniper', x: 0, z: -54 }, { kind: 'weapon', w: 'sniper', x: 0, z: 54 },
+      { kind: 'weapon', w: 'smg', x: 54, z: 0 }, { kind: 'weapon', w: 'smg', x: -54, z: 0 },
+      { kind: 'weapon', w: 'shotgun', x: 36, z: 40 }, { kind: 'weapon', w: 'shotgun', x: -36, z: -40 },
+      { kind: 'health', x: 0, z: -8, y: -3 }, { kind: 'health', x: 36, z: -36 }, { kind: 'health', x: -36, z: 36 },
+      { kind: 'health', x: 22, z: 0 }, { kind: 'health', x: -22, z: 0 },
+    ],
+    theme: {
+      skyTop: 0x3d6ea8, skyBottom: 0xf2c08a, fog: 0xe8c69a, fogNear: 60, fogFar: 300,
+      sun: 0xffd7a0, sunInt: 2.8, sunDir: [-0.6, 0.7, 0.4], hemiSky: 0xf5d7b0, hemiGround: 0x8a5a3a, hemiInt: 1.0,
+      floorMat: 'sand', floorTint: 0xd9b27c,
+    },
+  };
+}
+
+// ------------------------------------------------------------------ NEON DISTRICT
+function neon() {
+  const size = 140;
+  const m = builder(size, -4);
+  const { B, S, Q, half } = m;
+  m.ground([[-50, -3, 50, 3]], 'asphalt');
+  m.walls(14, 'brick', 0x5a4a52);
+  // subway trench: stairs at the ends, tunnel roof over the middle
+  S(-50, -3, -42, 3, '-x', -4, 0, 'concrete');
+  S(42, -3, 50, 3, '+x', -4, 0, 'concrete');
+  B(-20, -3, 20, 3, -0.4, 0, 'concrete', 0x55585e);
+  B(-30, -3, -29, -2, -4, -2.5, 'crate'); B(28, 1.5, 29.5, 3, -4, -2.5, 'crate');
+  B(-6, -3, -5, 3, -4, -3, 'concrete', 0x777777);
+  B(10, -2.6, 11, -1.6, -4, -2.2, 'metal', 0x335577);
+  // neon strip lights in tunnel
+  B(-20, -3, 20, -2.9, -1.2, -1.0, 'neon', 0x00e5ff, { noCollide: true });
+  B(-20, 2.9, 20, 3, -1.2, -1.0, 'neon', 0xff2bd6, { noCollide: true });
+
+  const neonTints = [0xff2bd6, 0x00e5ff, 0xfff04a, 0x7cff4a];
+  Q((b, s, sx, sz) => {
+    const nt = neonTints[(sx > 0 ? 1 : 0) + (sz > 0 ? 2 : 0)];
+    // main building (roof y=8) with exterior stairs
+    b(20, 18, 38, 36, 0, 8, 'brick', 0x7a5c5c);
+    b(20, 18, 27, 18.6, 8, 9, 'concrete', 0x4c4f55);
+    b(31, 18, 38, 18.6, 8, 9, 'concrete', 0x4c4f55);
+    b(20, 35.4, 30, 36, 8, 9, 'concrete', 0x4c4f55);
+    b(37.4, 24, 38, 36, 8, 9, 'concrete', 0x4c4f55);
+    s(38, 20, 54, 23, '-x', 0, 8, 'metal');
+    b(24, 24, 27, 27, 8, 9.6, 'metal', 0x8a8f96); // AC units on roof
+    b(31, 28, 33, 32, 8, 9.2, 'metal', 0x8a8f96);
+    b(20, 20, 20.15, 34, 2.5, 3, 'neon', nt, { noCollide: true });
+    b(20, 17.85, 38, 18, 6, 6.4, 'neon', nt, { noCollide: true });
+    // small shop with flat roof reachable from crates
+    b(46, 34, 56, 44, 0, 3.5, 'plaster', 0x5b6b7a);
+    b(46, 33.8, 56, 34, 3, 3.3, 'neon', neonTints[(sx > 0 ? 2 : 3)], { noCollide: true });
+    b(44, 32, 46, 34, 0, 1.2, 'crate');
+    b(46, 32, 48, 34, 0, 2.4, 'crate');
+    // cars on the streets
+    b(8, 10, 12.2, 11.9, 0.3, 1.3, 'metal', [0xc0392b, 0x2980b9, 0xe6e6e6, 0x27ae60][(sx > 0 ? 1 : 0) + (sz > 0 ? 2 : 0)]);
+    b(9, 10.1, 11.2, 11.8, 1.3, 2, 'metal', 0x222831);
+    b(12, 44, 13.9, 48.2, 0.3, 1.3, 'metal', 0x8e44ad);
+    b(12.1, 45, 13.8, 47.2, 1.3, 2, 'metal', 0x222831);
+    // dumpsters, barriers, bus stop
+    b(40, 8, 43, 9.6, 0, 1.4, 'metal', 0x2d6a4f);
+    b(26, 8, 29, 8.8, 0, 1.1, 'concrete', 0xb8b2a0);
+    b(58, 12, 60, 14, 0, 1.4, 'crate');
+    b(60, 50, 62, 52, 0, 1.4, 'crate');
+    b(4, 26, 4.8, 30, 0, 1.1, 'concrete', 0xb8b2a0);
+    b(4, 54, 5, 60, 0, 2.6, 'plaster', 0x44505e);
+    b(4, 54, 7, 60, 2.6, 2.9, 'plaster', 0x44505e);
+  });
+  // rooftop bridges crossing the main street over the trench (x = +-29)
+  for (const sx of [-1, 1]) {
+    B(sx * 27, -18, sx * 31, 18, 7.5, 8, 'metal', 0x5d6670);
+    B(sx * 27, -18, sx * 27.3, 18, 8, 9, 'metal', 0x3d4650);
+    B(sx * 31, -18, sx * 30.7, 18, 8, 9, 'metal', 0x3d4650);
+    B(sx * 27.3, -18, sx * 30.7, 18, 7.45, 7.5, 'neon', 0x00e5ff, { noCollide: true });
+  }
+  // central kiosk & plaza above the tunnel
+  B(-3, -10, 3, -6, 0, 2.8, 'plaster', 0x7a4f6b); B(-3, 6, 3, 10, 0, 2.8, 'plaster', 0x7a4f6b);
+  B(-3, -10.15, 3, -10, 2, 2.4, 'neon', 0xfff04a, { noCollide: true });
+  B(-3, 10, 3, 10.15, 2, 2.4, 'neon', 0xfff04a, { noCollide: true });
+  Q((b) => bunker(b, half, 'brick', 0x6a5058));
+
+  return {
+    id: 'neon', name: 'Neon District', desc: 'Night city: rooftops, sky bridges and a subway tunnel under the main street.',
+    size, floorY: -4, boxes: m.boxes, spawns: cornerSpawns(half),
+    pickups: [
+      { kind: 'weapon', w: 'shotgun', x: 0, z: 0, y: -4 },
+      { kind: 'weapon', w: 'sniper', x: 29, z: 0, y: 8 }, { kind: 'weapon', w: 'sniper', x: -29, z: 0, y: 8 },
+      { kind: 'weapon', w: 'smg', x: 50, z: 28 }, { kind: 'weapon', w: 'smg', x: -50, z: -28 },
+      { kind: 'weapon', w: 'shotgun', x: 51, z: 39 }, { kind: 'weapon', w: 'shotgun', x: -51, z: -39 },
+      { kind: 'health', x: -35, z: 0, y: -4 }, { kind: 'health', x: 35, z: 0, y: -4 },
+      { kind: 'health', x: 29, z: 30 }, { kind: 'health', x: -29, z: -30 }, { kind: 'health', x: 0, z: 14 }, { kind: 'health', x: 0, z: -14 },
+    ],
+    theme: {
+      skyTop: 0x05060f, skyBottom: 0x2a1840, fog: 0x1a1430, fogNear: 30, fogFar: 200,
+      sun: 0x9fb4ff, sunInt: 1.0, sunDir: [0.4, 0.8, -0.5], hemiSky: 0x6a5acd, hemiGround: 0x20182a, hemiInt: 0.9,
+      floorMat: 'asphalt', floorTint: 0x3a3a44, night: true,
+    },
+  };
+}
+
+export const MAPS = [foundry(), canyon(), neon()];
+export const MAP_BY_ID = Object.fromEntries(MAPS.map(m => [m.id, m]));
