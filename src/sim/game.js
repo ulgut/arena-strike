@@ -116,6 +116,7 @@ export class Game {
 
   step(dt) {
     for (const p of this.players.values()) { p.px = p.x; p.py = p.y; p.pz = p.z; p.pyaw = p.yaw; }
+    this.pathBudget = 2;   // bot path searches allowed this tick (spreads A* work out => no frame hitches)
     this.time += dt;
     const now = this.time;
     for (const p of this.players.values()) {

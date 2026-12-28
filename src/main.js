@@ -2,6 +2,7 @@
 import { Renderer } from './client/render.js';
 import { Input, P1Controller, HELP, latch, insertionPref } from './client/input.js';
 import { INSERTIONS } from './sim/vehicles.js';
+import { Victory } from './client/victory.js';
 import { TouchControls, hasTouch, setupOrientation, goFullscreenLandscape } from './client/touch.js';
 import { Hud, scoreboardHTML } from './client/hud.js';
 import { initAudio, sfx, setVolume } from './client/audio.js';
@@ -23,6 +24,7 @@ const saveCfg = () => localStorage.setItem('fpsg1.cfg', JSON.stringify(cfg));
 let renderer, input, hud, online;
 let session = null;
 let lastT = performance.now();
+let victory = null;
 let sirenT = 0;
 // ?renderEvery=N renders 1 of N frames (CI runs on a CPU rasterizer; the simulation still runs every frame)
 const RENDER_EVERY = Math.max(1, +new URLSearchParams(location.search).get('renderEvery') || 1);
@@ -94,6 +96,7 @@ document.addEventListener('visibilitychange', () => {
 function loop(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000);
   lastT = t;
+  if (victory) victory.update(dt);
   if (session) {
     // vehicle guns aim at whatever is under the crosshair (third-person camera)
     for (const id of session.localIds || []) {
@@ -176,6 +179,7 @@ function endSession(toScreen = 'main') {
   $('#clicktoplay').classList.add('hidden');
   $('#netinfo').textContent = '';
   hud.showScoreboard(null, false);
+  if (victory) { victory.finish(); victory = null; }
   showcase(cfg.mapId);
   showScreen(toScreen);
 }
@@ -240,7 +244,7 @@ class LocalSession {
       const p = g.players.get(l.pid);
       const inp = latch(p.input, l.ctrl.poll(p, dt));
       if (inp.ins) g.setInsertion(l.pid, inp.ins);
-      p.input = p.alive ? inp : {};
+      p.input = p.alive && !this.inputLocked ? inp : {};
       if (inp.jump && p.onGround && p.alive) sfxLocal('jump');
     }
     g.update(dt);
@@ -297,6 +301,7 @@ function handleEvents(evs, st, sess) {
         void d;
         break;
       }
+      case 'ram': { renderer.dust(ev.x, ev.y, ev.z); renderer.shake = Math.max(renderer.shake, sess.isLocal(ev.id) ? 1.2 : 0.3); sfx('boom', { w: 'ram', ...renderer.audioAt(ev.x, ev.z, st) }); if (sess.isLocal(ev.id)) hud.message(ev.id, '<span style="color:#ff6a3d">ROADKILL!</span><small>bailing out</small>', 2); break; }
       case 'medkit': if (sess.isLocal(ev.id)) { sfx('pickup'); hud.message(ev.id, '<small>➕ MEDKIT — healing</small>', 1.2); } break;
       case 'throw': { const p = st.players.get(ev.id); if (p) sfx('throw', renderer.audioAt(p.x, p.z, st)); break; }
       case 'camera': if (sess.isLocal(ev.id)) { sfx('beep'); hud.message(ev.id, '<small>📷 CAMERA PLACED — spotted enemies show on your team\'s minimap</small>', 2); } break;
@@ -313,9 +318,22 @@ function handleEvents(evs, st, sess) {
       case 'emote': renderer.emote(ev.id, ev.e); if (sess.isLocal(ev.id)) hud.message(ev.id, `<span style="font-size:42px">${(EMOTES.find(x => x.id === ev.e) || {}).icon || ''}</span>`, 1.5); break;
       case 'land': renderer.dust(ev.x, ev.y, ev.z); if (sess.isLocal(ev.id)) sfx('land'); break;
       case 'chute': { const p = st.players.get(ev.id); if (p) sfx('chute', sess.isLocal(ev.id) ? {} : renderer.audioAt(p.x, p.z, st)); break; }
-      case 'over':
-        setTimeout(() => showEnd(st, sess), 2200);
-        for (const id of sess.localIds) hud.message(id, `<span style="color:${TEAMS[ev.winner].css}">${TEAMS[ev.winner].name.toUpperCase()} WINS</span>`, 3);
+      case 'over': {
+        // winners get the extraction cinematic, everyone else goes straight to the leaderboard
+        const meP = sess.localIds.map(id => st.players.get(id)).find(Boolean);
+        if (meP && meP.team === ev.winner && st.world) {
+          setTimeout(() => {
+            if (session !== sess) return;
+            sess.inputLocked = true;
+            input.unlock();
+            $('#hud').classList.add('vic');
+            victory = new Victory({ renderer, state: st, myId: meP.id, myTeam: meP.team, sfx,
+              setBanner: h => { $('#vicbanner').innerHTML = h; },
+              onDone: () => { victory = null; $('#hud').classList.remove('vic'); showEnd(st, sess); } });
+          }, 1200);
+        } else setTimeout(() => showEnd(st, sess), 2200);
+      }
+        for (const id of sess.localIds) { const pp = st.players.get(id); if (!pp || pp.team !== ev.winner) hud.message(id, `<span style="color:${TEAMS[ev.winner].css}">${TEAMS[ev.winner].name.toUpperCase()} WINS</span>`, 3); }
         {
           const mine = sess.localIds.map(id => st.players.get(id)).filter(Boolean);
           sfx(mine.some(p => p.team === ev.winner) ? 'win' : 'lose');

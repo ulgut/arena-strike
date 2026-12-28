@@ -152,6 +152,8 @@ class BotBrain {
     const nav = this.g.nav;
     if (!force && this.path && this.goal && this.goalKind === kind && this.repathT > 0 &&
         Math.hypot(this.goal.x - x, this.goal.z - z) < Math.max(tol, 1)) return;
+    if ((this.g.pathBudget ?? 1) <= 0) { this.repathT = 0; return; }   // out of path budget this tick: try again shortly
+    this.g.pathBudget--;
     const s = nav.nearest(this.p.x, this.p.y, this.p.z);
     let t = nav.nearest(x, y + 0.5, z);
     if (t < 0 || nav.comp[t] !== nav.mainComp) t = nav.nearest(x, y + 50, z);

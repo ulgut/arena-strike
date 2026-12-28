@@ -206,6 +206,7 @@ export function vehicleFire(g, v, rider, dir, aimPoint) {
 export function stepVehicles(g, dt) {
   const now = g.time;
   for (const v of g.vehicles) {
+    v.lastX = v.x; v.lastZ = v.z;
     const rider = g.players.get(v.rider);
     const riding = rider && rider.alive && rider.ride && rider.ride.id === v.id;
     if (v.phase === 'auto') {
@@ -224,7 +225,20 @@ export function stepVehicles(g, dt) {
       else {
         if (rider.ctrl !== 'remote') driveStep(g.world, g.map, v, rider.input || {}, dt, g.vehicles.filter(o => o !== v && o.x != null).map(o => ({ x: o.x, z: o.z, r: o.spec.radius })));
         v.turret = rider.yaw;
-        if (now >= v.driveUntil || (rider.input && rider.input.bail)) dismount(g, v, rider);
+        // ramming (jeep/tank): any enemy you drive into dies instantly, and you bail out automatically
+        let rammed = null;
+        if (v.kind !== 'boat') {
+          const moving = Math.abs(v.speed) > 2.5 || (v.lastX != null && Math.hypot(v.x - v.lastX, v.z - v.lastZ) / dt > 2.5);
+          if (moving) for (const q of g.players.values()) {
+            if (!q.alive || q.team === v.team || q.ride) continue;
+            if (Math.hypot(q.x - v.x, q.z - v.z) < v.spec.radius + 0.7 && Math.abs(q.y - v.y) < 2.5) { rammed = q; break; }
+          }
+        }
+        if (rammed) {
+          g.kill(rammed, rider, 'ram', false);
+          g.events.push({ type: 'ram', id: rider.id, v: rammed.id, x: +rammed.x.toFixed(1), y: +rammed.y.toFixed(1), z: +rammed.z.toFixed(1) });
+          dismount(g, v, rider);
+        } else if (now >= v.driveUntil || (rider.input && rider.input.bail)) dismount(g, v, rider);
       }
     }
     if (riding && rider.ride) {

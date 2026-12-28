@@ -7,7 +7,7 @@ import { heliPos } from './drop.js';
 export const GREN_MAX = 2, GREN_REGEN = 14, GREN_FUSE = 2.0, GREN_SPEED = 17;
 export const CAM_COOLDOWN = 18, CAM_RANGE = 45, CAM_HALF_FOV = 1.1;
 export const XRAY_TIME = 6, XRAY_COOLDOWN = 25, XRAY_RANGE = 70;
-export const KILL_NAMES = { grenade: 'Grenade', drone: 'Attack Drone', airstrike: 'Airstrike', nuke: '☢ NUKE' };
+export const KILL_NAMES = { ram: '🚙 ROADKILL', grenade: 'Grenade', drone: 'Attack Drone', airstrike: 'Airstrike', nuke: '☢ NUKE' };
 const G = 24;
 
 export function initGadgets(g) {
@@ -31,10 +31,18 @@ export function useGadget(g, p, kind, dir, origin) {
     p.gren--; p.grenCd = now + 0.8;
     if (!p.grenRegen) p.grenRegen = now + GREN_REGEN;
     const up = 0.18;
+    let vx = dir[0] * GREN_SPEED + (p.vx || 0) * 0.5, vy = (dir[1] + up) * GREN_SPEED, vz = dir[2] * GREN_SPEED + (p.vz || 0) * 0.5;
+    // spawn just in front of the hand, but never inside geometry: if a wall is right there, start at the wall
+    // face and bounce the throw back off it (like tossing a grenade against a wall you're standing at)
+    const hit = g.world.raycast(o[0], o[1] - 0.1, o[2], dir[0], dir[1], dir[2], 0.9);
+    const lead = hit.hit ? Math.max(0, hit.t - 0.3) : 0.6;
+    if (hit.hit) {
+      const dot = vx * hit.nx + vy * hit.ny + vz * hit.nz;
+      vx = (vx - 2 * dot * hit.nx) * 0.35; vy = (vy - 2 * dot * hit.ny) * 0.35; vz = (vz - 2 * dot * hit.nz) * 0.35;
+    }
     g.grenades.push({ id: 'g' + g.entSeq++, owner: p.id, team: p.team,
-      x: o[0] + dir[0] * 0.6, y: o[1] + dir[1] * 0.6 - 0.1, z: o[2] + dir[2] * 0.6,
-      vx: dir[0] * GREN_SPEED + (p.vx || 0) * 0.5, vy: (dir[1] + up) * GREN_SPEED, vz: dir[2] * GREN_SPEED + (p.vz || 0) * 0.5,
-      fuse: now + GREN_FUSE });
+      x: o[0] + dir[0] * lead, y: o[1] + dir[1] * lead - 0.1, z: o[2] + dir[2] * lead,
+      vx, vy, vz, fuse: now + GREN_FUSE });
     g.events.push({ type: 'throw', id: p.id });
     return true;
   }

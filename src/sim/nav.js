@@ -112,13 +112,14 @@ export class NavGraph {
   randomMain() { return this.main[(Math.random() * this.main.length) | 0]; }
 
   // A* returning array of node ids (start excluded) or null.
-  path(start, goal, maxIter = 40000) {
+  path(start, goal, maxIter = 12000) {
     if (start < 0 || goal < 0) return null;
     if (start === goal) return [goal];
     const id = ++this.searchId;
     const { g, came, seen, closed, x, y, z, adj } = this;
     const heap = new Heap();
-    const h = n => Math.hypot(x[n] - x[goal], (y[n] - y[goal]) * 0.5, z[n] - z[goal]);
+    // weighted A* (x1.5): far fewer expansions on big open maps, paths stay near-optimal
+    const h = n => 1.5 * Math.hypot(x[n] - x[goal], (y[n] - y[goal]) * 0.5, z[n] - z[goal]);
     seen[start] = id; g[start] = 0; came[start] = -1;
     heap.push(start, h(start));
     let it = 0;

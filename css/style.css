@@ -227,3 +227,13 @@ body.touchmode .wheel { pointer-events: auto; }
 .sb-team.mine { box-shadow: 0 0 18px var(--c), 0 0 3px var(--c) inset; border: 2px solid var(--c); animation: myteam 1.6s ease-in-out infinite alternate; }
 .sb-team .you { background: var(--c); color: #000; padding: 0 6px; border-radius: 3px; font-size: 12px; }
 @keyframes myteam { from { box-shadow: 0 0 8px var(--c), 0 0 2px var(--c) inset; } to { box-shadow: 0 0 20px var(--c), 0 0 6px var(--c) inset; } }
+
+/* victory extraction cinematic */
+#cinefade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 28; }
+#vicbanner { position: fixed; left: 0; right: 0; top: 16%; text-align: center; z-index: 29; pointer-events: none; text-shadow: 0 2px 12px #000; }
+.vic-title { font-size: 64px; font-weight: 900; letter-spacing: 12px; color: #ffd23d; }
+.vic-sub { font-size: 20px; color: #fff; letter-spacing: 3px; margin-top: 6px; }
+#hud.vic > *:not(#views) { display: none; }
+#hud.vic .vhud > *:not(.dropbar) { opacity: 0; }
+#hud.vic .vhud::before, #hud.vic .vhud::after { height: 11%; }
+.toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); background: #c0392b; color: #fff; font-weight: 800; padding: 12px 22px; border-radius: 10px; z-index: 50; box-shadow: 0 6px 24px #000a; letter-spacing: 1px; }

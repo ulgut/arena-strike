@@ -330,7 +330,8 @@ export class Renderer {
       }
       const o = a.obj;
       if (setSoldierGun(o, wid(p)) && a.layer != null) o.userData.gun.traverse(x => x.layers.set(a.layer));
-      if (p.alive) {
+      const shownDead = !p.alive || (this.forceDead && this.forceDead.has(p.id));   // victory cinematic: fallen enemies
+      if (!shownDead) {
         a.deadT = 0;
         o.visible = true;
         const ip = interp(p, alpha);
@@ -410,10 +411,11 @@ export class Renderer {
         a.deadT += dt;
         const k = Math.min(1, a.deadT / 0.45);
         o.rotation.x = -k * Math.PI / 2 * 0.95;
-        o.position.y = p.y + k * 0.25;
-        o.visible = a.deadT < 3;
+        if (p.alive) o.position.set(p.x, p.y + k * 0.25, p.z); else o.position.y = p.y + k * 0.25;
+        o.visible = a.deadT < 3 || !!this.keepCorpses;
         o.userData.shield.visible = false; o.userData.aura.visible = false;
       }
+      if (this.hideIds && this.hideIds.has(p.id)) o.visible = false;   // boarded the extraction heli
       a.lastX = p.x; a.lastZ = p.z;
       if (a.muzzleT > 0) { a.muzzleT -= dt; if (a.muzzleT <= 0 && a.flash) a.flash.visible = false; }
     }
@@ -486,8 +488,9 @@ export class Renderer {
       const eyeY = ip.y + (p.crouch ? CROUCH_EYE : EYE_H);
       const chase = !!p.ride;
       if (chase !== v.chase) { v.chase = chase; if (chase) cam.layers.enable(1 + v.i); else cam.layers.disable(1 + v.i); }
-      if (v.camY == null || Math.abs(v.camY - eyeY) > 1.5) v.camY = eyeY;
-      v.camY += (eyeY - v.camY) * Math.min(1, dt * 14);
+      // smooth small steps (stairs) only; airborne / falling / riding follows the eye exactly (no lag)
+      if (v.camY == null || Math.abs(v.camY - eyeY) > 1.5 || p.drop || p.ride || !p.onGround) v.camY = eyeY;
+      else v.camY += (eyeY - v.camY) * Math.min(1, dt * 14);
       cam.position.set(ip.x, v.camY, ip.z);
       if (chase) {
         // orbit camera behind the vehicle, following your mouse look
@@ -596,6 +599,8 @@ export class Renderer {
       bz + v.kick * (0.05 - ads * 0.02));
     v.vmRoot.rotation.set(v.kick * (0.25 - ads * 0.15) + env * 0.35 - v.spr * 0.45, env * 0.25 + v.spr * 0.6, env * 0.55 + v.spr * 0.25);
     v.vmRoot.position.y -= v.spr * 0.05;
+    if (this.cine && this.cine.pos) { cam.position.copy(this.cine.pos); cam.lookAt(this.cine.look); v.vmRoot.visible = false; v.flash.visible = false; }
+    else if (this.cine === null && this.cineBars) v.vmRoot.visible = false;
     if (v.flashT > 0) {
       v.flashT -= dt;
       v.flash.visible = v.flashT > 0 && v.vmRoot.visible;

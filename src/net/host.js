@@ -84,7 +84,7 @@ export class HostSession {
   frame(dt) {
     const g = this.game;
     const me = g.players.get('h');
-    if (me) { const inp = latch(me.input, this.ctrl.poll(me, dt)); if (inp.ins) g.setInsertion('h', inp.ins); me.input = me.alive ? inp : {}; }
+    if (me) { const inp = latch(me.input, this.ctrl.poll(me, dt)); if (inp.ins) g.setInsertion('h', inp.ins); me.input = me.alive && !this.inputLocked ? inp : {}; }
     g.update(dt);
     const evs = g.drainEvents();
     this.app.handleEvents(evs, g, this);

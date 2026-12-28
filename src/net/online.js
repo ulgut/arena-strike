@@ -1,5 +1,5 @@
 // Online UI + lobby. Vanilla WebRTC with copy/paste codes; the host relays everything (star topology).
-import { createInvite, acceptInvite, applyReply, decodeCode, netSettings, saveNetSettings, netlog, netlogListeners } from './transport.js';
+import { createInvite, acceptInvite, applyReply, decodeCode, netSettings, saveNetSettings, netlog, netlogListeners, nlog } from './transport.js';
 import { HostSession } from './host.js';
 import { ClientSession } from './client.js';
 import { TEAMS } from '../sim/constants.js';
@@ -14,6 +14,11 @@ async function shareLink(url, text, btn) {
     try { await navigator.share({ title: 'Arena Strike', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   copyText(url, btn);
+}
+
+function alertBanner(text) {
+  const el = document.createElement('div'); el.className = 'toast'; el.textContent = text;
+  document.body.appendChild(el); setTimeout(() => el.remove(), 5000);
 }
 
 async function copyText(text, btn) {
@@ -181,6 +186,9 @@ export class Online {
 
   onHostClose(link) {
     const id = link.meta.id;
+    const who = this.lobby.get(id);
+    nlog(`host: player ${who ? '“' + who.name + '”' : id} disconnected`);
+    if (who && this.session) for (const lid of this.session.localIds) this.app.hud.message(lid, `<small>${esc(who.name)} disconnected</small>`, 3);
     this.lobby.delete(id);
     if (this.session) this.session.removeRemote(id);
     this.broadcastLobby();
@@ -256,10 +264,12 @@ export class Online {
   }
 
   onClientClose() {
+    nlog(this.hostLeaving ? 'friend: the host ended the game' : 'friend: connection to the host was lost (host disconnected)');
     if (this.role !== 'client') return;
     this.role = null; this.session = null;
     this.app.endSession('online');
-    this.status('Disconnected from the host.');
+    this.status('⚠ Host disconnected — the match ended.');
+    alertBanner('Host disconnected');
   }
 
   // ------------------------------------------------------------ shared

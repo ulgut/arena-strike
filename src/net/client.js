@@ -181,7 +181,7 @@ export class ClientSession {
     const inp = latch(this.lastInp, this.ctrl.poll(me, dt));
     this.lastInp = inp;
     if (inp.ins) this.setInsertion(inp.ins);
-    if (me.alive && !this.over) {
+    if (me.alive && !this.over && !this.inputLocked) {
       // substep movement for stable collisions
       const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
       me.sprint = !!inp.sprint && (inp.fwd || 0) > 0.5 && !inp.zoom && !inp.fire && !me.crouch && me.onGround;
