@@ -27,6 +27,8 @@ export function interp(p, alpha) {
   return { x: p.px + (p.x - p.px) * alpha, y: p.py + (p.y - p.py) * alpha, z: p.pz + (p.z - p.pz) * alpha, yaw: p.pyaw + dy * alpha };
 }
 
+export const isMobile = () => matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+
 export const wid = p => p.wid || (p.weapons && p.weapons[p.cur] && p.weapons[p.cur].id) || 'rifle';
 
 export class Renderer {
@@ -48,7 +50,8 @@ export class Renderer {
 
   init(container, r) {
     this.container = container;
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.applyQuality(localStorage.getItem('fpsg1.quality') || (isMobile() ? 'low' : 'auto'), r);
+    r.setPixelRatio(this.dpr);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.WebGPURenderer ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -65,6 +68,31 @@ export class Renderer {
   }
 
   get canvas() { return this.r.domElement; }
+
+  // Graphics quality: 'auto' (adaptive resolution, starts high), 'high', 'medium', 'low'.
+  applyQuality(q, r = this.r) {
+    const dpr = window.devicePixelRatio || 1;
+    this.quality = q;
+    const P = { high: [Math.min(dpr, 2), 4096], auto: [Math.min(dpr, 2), 2048], medium: [Math.min(dpr, 1.5), 2048], low: [1, 1024] }[q] || [Math.min(dpr, 2), 2048];
+    this.maxDpr = P[0]; this.shadowSize = P[1];
+    this.minDpr = q === 'auto' ? Math.min(1, this.maxDpr) * 0.75 : this.maxDpr;
+    this.dpr = this.maxDpr;
+    if (r && r.setPixelRatio && this.w) { r.setPixelRatio(this.dpr); this.resize(); }
+  }
+
+  // Adaptive resolution: step the pixel ratio down when frames are slow, back up when there's headroom.
+  adapt(dt) {
+    if (this.quality !== 'auto') return;
+    this.ema = this.ema == null ? dt : this.ema * 0.95 + dt * 0.05;
+    this.adaptT = (this.adaptT || 0) + dt;
+    if (this.adaptT < 1) return;
+    this.adaptT = 0;
+    let next = this.dpr;
+    if (this.ema > 1 / 48) { next = Math.max(this.minDpr, this.dpr - 0.25); this.fast = 0; }
+    else if (this.ema < 1 / 75) { this.fast = (this.fast || 0) + 1; if (this.fast >= 3) { next = Math.min(this.maxDpr, this.dpr + 0.25); this.fast = 0; } }
+    else this.fast = 0;
+    if (next !== this.dpr) { this.dpr = next; this.r.setPixelRatio(next); this.resize(); }
+  }
 
   resize() {
     const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
@@ -95,7 +123,7 @@ export class Renderer {
     const half = map.size / 2;
     Object.assign(sun.shadow.camera, { left: -half - 5, right: half + 5, top: half + 5, bottom: -half - 5, near: 1, far: 320 });
     sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.mapSize.set(this.shadowSize, this.shadowSize);
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.04;
     sun.shadow.camera.layers.enableAll();
@@ -141,13 +169,13 @@ export class Renderer {
     // neon glow lights (a few, static)
     if (th.night) {
       neonBoxes.sort((a, b) => (b.maxX - b.minX + b.maxZ - b.minZ) - (a.maxX - a.minX + a.maxZ - a.minZ));
-      for (const b of neonBoxes.slice(0, 10)) {
+      for (const b of neonBoxes.slice(0, 3)) {
         const l = new THREE.PointLight(b.tint, 30, 22, 1.6);
         l.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
         scene.add(l);
       }
-      for (const [x, z] of [[-45, -45], [45, 45], [45, -45], [-45, 45], [0, 25], [0, -25]]) {
-        const l = new THREE.PointLight(0xffb070, 40, 30, 1.5); l.position.set(x, 7, z); scene.add(l);
+      for (const [x, z] of [[0, 38], [0, -38]]) {
+        const l = new THREE.PointLight(0xffb070, 60, 45, 1.5); l.position.set(x, 8, z); scene.add(l);
       }
     }
 

@@ -157,7 +157,8 @@ export function makeSoldier(team) {
   const aura = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.75, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff3333, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
   aura.position.y = 0.05; aura.visible = false; root.add(aura);
 
-  root.userData = { hips, legs, torso, arms, gunHolder, head, shield, aura, gunId: null, gun: null, bodyMat: teamM };
+  const vc = mergeAll([...legs, torso, head, arms]);
+  root.userData = { hips, legs, torso, arms, gunHolder, head, shield, aura, gunId: null, gun: null, bodyMat: vc || teamM };
   return root;
 }
 
@@ -166,6 +167,7 @@ export function setSoldierGun(s, id) {
   if (u.gunId === id) return false;
   if (u.gun) u.gunHolder.remove(u.gun);
   u.gun = makeGun(id);
+  mergeChildren(u.gun);
   u.gun.scale.setScalar(1.25);
   u.gunHolder.add(u.gun);
   u.gunId = id;
@@ -190,6 +192,8 @@ export function makePickup(pk) {
     const gun = makeGun(pk.w); gun.scale.setScalar(1.6); gun.rotation.y = Math.PI / 2; item.add(gun);
   }
   const glow = new THREE.PointLight(ringColor, 0, 0); void glow;
+  mergeChildren(item.children[0] && item.children[0].isGroup ? item.children[0] : item);
+  mergeChildren(item);
   g.position.set(pk.x, pk.y, pk.z);
   g.userData = { item, ring };
   return g;
@@ -262,6 +266,7 @@ export function makeJet(team) {
   g.add(mesh(box(3, 0.08, 1), mat(tc), 0, 0.62, 3.6));                             // team stripe
   const glow = new THREE.Mesh(new THREE.CircleGeometry(0.6, 16), new THREE.MeshBasicMaterial({ color: 0xffaa55, toneMapped: false }));
   glow.position.set(0, 0, 5.52); g.add(glow);
+  mergeChildren(g);
   g.scale.setScalar(1.3);
   return g;
 }
@@ -305,6 +310,8 @@ export function makeHeli(team) {
   disc.position.y = 0.28; rotor.add(disc);
   const tail = new THREE.Group(); tail.position.set(0.45, 1.6, 9.5); g.add(tail);
   for (let i = 0; i < 2; i++) { const b = mesh(box(0.05, 1.8, 0.2), dark); b.rotation.x = i * Math.PI / 2; tail.add(b); }
+  lamp.userData.keep = true;
+  mergeChildren(g); mergeChildren(ramp); mergeChildren(rotor);
   g.userData = { rotor, tail, ramp, lamp };
   g.scale.setScalar(1.15);
   return g;
@@ -357,6 +364,7 @@ export function makeJeep(team) {
   const turret = new THREE.Group(); turret.position.set(0, 2.2, 0.55); g.add(turret);
   turret.add(mesh(box(0.14, 0.18, 1.1), dark, 0, 0.1, -0.4));
   turret.add(mesh(box(0.35, 0.3, 0.05), dark, 0, 0.15, -0.1));
+  mergeChildren(g); mergeChildren(turret);
   g.userData = { turret };
   return g;
 }
@@ -380,6 +388,7 @@ export function makeTank(team) {
   turret.add(mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.5, 10).rotateX(Math.PI / 2), dark, 0, 0.45, -5.2)); // muzzle brake
   turret.add(mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.2, 12), dark, 0.5, 0.9, 0.4)); // hatch
   turret.add(mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.6, 4), dark, -0.8, 1.5, 0.9)); // antenna
+  mergeChildren(g); mergeChildren(turret);
   g.userData = { turret };
   return g;
 }
@@ -399,6 +408,67 @@ export function makeBoat(team) {
   turret.add(mesh(box(0.12, 0.16, 1.0), dark, 0, 0, -0.4));
   const wake = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }));
   wake.position.set(0, -0.05, 5.2); g.add(wake);
+  mergeChildren(g);
   g.userData = { turret, wake };
   return g;
+}
+
+// ---------------------------------------------------------------- draw-call reduction
+// Merge the static mesh children of `parent` into as few meshes as possible:
+//   - untextured parts -> one mesh with baked vertex colours (material colour [+ emissive glow])
+//   - textured parts    -> one mesh per texture material
+// Animated sub-groups (legs, arms, head, rotors, ramps…) are separate parents and stay movable.
+export function mergeChildren(parent, vcMat) {
+  const meshes = parent.children.filter(o => o.isMesh && !o.children.length && !Array.isArray(o.material) && !o.userData.keep
+    && (o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) && !o.material.transparent);
+  if (meshes.length < 2) return vcMat;
+  const groups = new Map();
+  for (const m of meshes) {
+    const key = m.material.map ? m.material.uuid : 'vc';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  const col = new THREE.Color(), em = new THREE.Color();
+  for (const [key, list] of groups) {
+    if (list.length < 2 && key !== 'vc') continue;
+    const pos = [], nor = [], uv = [], colr = [], idx = [];
+    for (const m of list) {
+      m.updateMatrix();
+      const g = m.geometry.clone().applyMatrix4(m.matrix);
+      const base = pos.length / 3;
+      const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
+      col.copy(m.material.color || col.set(0xffffff));
+      if (m.material.emissive && m.material.emissiveIntensity) { em.copy(m.material.emissive).multiplyScalar(m.material.emissiveIntensity * 0.6); col.add(em); }
+      if (m.material.isMeshBasicMaterial) col.multiplyScalar(1.6);
+      for (let i = 0; i < p.count; i++) {
+        pos.push(p.getX(i), p.getY(i), p.getZ(i));
+        nor.push(n ? n.getX(i) : 0, n ? n.getY(i) : 1, n ? n.getZ(i) : 0);
+        uv.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0);
+        colr.push(col.r, col.g, col.b);
+      }
+      if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(base + g.index.getX(i));
+      else for (let i = 0; i < p.count; i++) idx.push(base + i);
+      g.dispose();
+      parent.remove(m);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    if (key === 'vc') geo.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+    geo.setIndex(idx);
+    geo.computeBoundingSphere();
+    if (key === 'vc' && !vcMat) vcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.15 });
+    const merged = new THREE.Mesh(geo, key === 'vc' ? vcMat : list[0].material);
+    merged.castShadow = true; merged.receiveShadow = true;
+    parent.add(merged);
+  }
+  return vcMat;
+}
+
+// Merge every listed parent (and return the shared vertex-colour material, e.g. for glow effects).
+export function mergeAll(parents) {
+  let vc = null;
+  for (const p of parents) vc = mergeChildren(p, vc);
+  return vc;
 }

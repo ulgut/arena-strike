@@ -114,6 +114,7 @@ function loop(t) {
     renderer.update(s, dt);
   }
   renderer.render();
+  renderer.adapt(dt);
   requestAnimationFrame(loop);
 }
 
@@ -385,6 +386,7 @@ function setupMenu() {
   $('#sens').oninput = e => { input.sens = +e.target.value; localStorage.setItem('fpsg1.sens', input.sens); };
   $('#vol').value = localStorage.getItem('fpsg1.vol') ?? 0.5;
   $('#vol').oninput = e => setVolume(+e.target.value);
+  seg('#seg-quality', null, () => renderer.quality, v => { localStorage.setItem('fpsg1.quality', v); renderer.applyQuality(v); if (!session) showcase(cfg.mapId); });
   seg('#seg-aim', null, () => localStorage.getItem('fpsg1.aim') || 'hold', v => localStorage.setItem('fpsg1.aim', v));
   seg('#seg-gpu', null, () => window.__GPU, v => { localStorage.setItem('fpsg1.gpu', v); location.search = ''; });
 }
@@ -405,5 +407,29 @@ function renderBoard() {
     : '<p class="fine">No matches recorded yet. Finish a match to get on the board!</p>';
 }
 
-window.__fps = { get session() { return session; } }; // debug/testing hook
+window.__fps = { // debug/testing hooks (used by the e2e + performance tests)
+  get session() { return session; },
+  get renderer() { return renderer; },
+  // Run N full frames (sim + scene update + HUD + render) back-to-back and wait for the GPU.
+  async bench(frames = 120) {
+    const st = () => session.state;
+    const sync = async () => {
+      const r = renderer.r;
+      if (r.backend && r.backend.device) await r.backend.device.queue.onSubmittedWorkDone();
+      else { const gl = r.getContext(); const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    };
+    if (session.pausable) session.paused = false;
+    for (let i = 0; i < 10; i++) { session.frame(1 / 60); renderer.update(st(), 1 / 60); hud.update(st(), 1 / 60); renderer.render(); }
+    await sync();
+    const t0 = performance.now();
+    let simMs = 0;
+    for (let i = 0; i < frames; i++) {
+      const a = performance.now(); session.frame(1 / 60); simMs += performance.now() - a;
+      renderer.update(st(), 1 / 60); hud.update(st(), 1 / 60); renderer.render();
+    }
+    await sync();
+    const ms = (performance.now() - t0) / frames;
+    return { msPerFrame: +ms.toFixed(2), fps: Math.round(1000 / ms), simMs: +(simMs / frames).toFixed(2), pixelRatio: renderer.r.getPixelRatio(), backend: renderer.backend, players: st().players.size };
+  },
+};
 boot();
