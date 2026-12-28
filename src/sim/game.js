@@ -50,6 +50,9 @@ export class Game {
     this.usedNames = new Set();
   }
 
+  // fraction of a tick elapsed since the last step (for render interpolation)
+  get alpha() { return this.acc / TICK; }
+
   ensureNav() { if (!this.nav) this.nav = getNav(this.mapId, this.world); return this.nav; }
 
   addPlayer({ id, name, team, isBot = false, ctrl, aimAssist = false }) {
@@ -101,6 +104,7 @@ export class Game {
   }
 
   step(dt) {
+    for (const p of this.players.values()) { p.px = p.x; p.py = p.y; p.pz = p.z; p.pyaw = p.yaw; }
     this.time += dt;
     const now = this.time;
     for (const p of this.players.values()) {

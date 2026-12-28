@@ -20,6 +20,13 @@ const MAT_DEFAULTS = {
   neon: { tint: 0xffffff, scale: 0, basic: true },
 };
 
+// Interpolate between the previous and current simulation tick (no lerp across teleports/respawns).
+export function interp(p, alpha) {
+  if (p.px == null || Math.abs(p.x - p.px) + Math.abs(p.z - p.pz) > 3) return { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+  let dy = p.yaw - p.pyaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  return { x: p.px + (p.x - p.px) * alpha, y: p.py + (p.y - p.py) * alpha, z: p.pz + (p.z - p.pz) * alpha, yaw: p.pyaw + dy * alpha };
+}
+
 export const wid = p => p.wid || (p.weapons && p.weapons[p.cur] && p.weapons[p.cur].id) || 'rifle';
 
 export class Renderer {
@@ -41,7 +48,7 @@ export class Renderer {
 
   init(container, r) {
     this.container = container;
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.WebGPURenderer ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -147,7 +154,7 @@ export class Renderer {
 
     // effects pools
     this.tracers = [];
-    const trGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5);
+    const trGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
     for (let i = 0; i < 96; i++) {
       const m = new THREE.Mesh(trGeo, new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
       m.visible = false; scene.add(m); this.tracers.push({ m, life: 0 });
@@ -214,6 +221,7 @@ export class Renderer {
   update(state, dt) {
     if (!this.scene) return;
     const time = state.time;
+    const alpha = state.alpha ?? 1;
     const localIdx = new Map(this.views.map(v => [v.pid, v.i]));
     const seen = new Set();
     for (const p of state.players.values()) {
@@ -233,18 +241,29 @@ export class Renderer {
       if (p.alive) {
         a.deadT = 0;
         o.visible = true;
-        o.position.set(p.x, p.y, p.z);
-        o.rotation.set(0, p.yaw, 0);
-        const sp = Math.hypot(p.x - a.lastX, p.z - a.lastZ) / Math.max(dt, 1e-3);
-        a.walk += Math.min(sp, 12) * dt * 1.6;
-        const amp = Math.min(1, sp / 6) * 0.7;
+        const ip = interp(p, alpha);
+        o.position.set(ip.x, ip.y, ip.z);
+        o.rotation.set(0, ip.yaw, 0);
         const u = o.userData;
-        u.legs[0].rotation.x = Math.sin(a.walk) * amp;
-        u.legs[1].rotation.x = -Math.sin(a.walk) * amp;
-        u.arms.rotation.x = p.pitch;
+        // velocity-driven walk cycle (smoothed), split into forward/side components
+        const vx = p.vx || 0, vz = p.vz || 0;
+        const sp = Math.hypot(vx, vz);
+        a.sp = (a.sp ?? sp) + (sp - (a.sp ?? sp)) * Math.min(1, dt * 10);
+        const fwdV = -(vx * Math.sin(ip.yaw) + vz * Math.cos(ip.yaw));
+        a.walk += a.sp * dt * 1.7 * (fwdV < -0.5 ? -1 : 1);
+        const amp = Math.min(1, a.sp / 6) * 0.75;
+        const air = p.onGround === false;
+        a.air = (a.air || 0) + ((air ? 1 : 0) - (a.air || 0)) * Math.min(1, dt * 12);
+        const swing = Math.sin(a.walk) * amp * (1 - a.air);
+        u.legs[0].rotation.x = swing - a.air * 0.6;
+        u.legs[1].rotation.x = -swing + a.air * 0.3;
+        a.kick = Math.max(0, (a.kick || 0) - dt * 8);
+        u.arms.rotation.x = p.pitch + a.kick * 0.12;
+        u.arms.position.z = a.kick * 0.05;
         u.head.rotation.x = p.pitch * 0.5;
+        u.torso.rotation.x = -Math.min(1, a.sp / 7) * 0.12 * (fwdV < -0.5 ? -1 : 1);
         u.torso.rotation.z = 0;
-        u.torso.position.y = 0.92 + Math.abs(Math.sin(a.walk)) * 0.04 * amp;
+        u.torso.position.y = 0.92 + Math.abs(Math.cos(a.walk)) * 0.045 * amp;
         u.shield.visible = p.shield > 0;
         const pw = p.power || {};
         const powered = pw.damage > time ? 0xff3333 : pw.rapid > time ? 0xffd033 : pw.speed > time ? 0x33ddff : null;
@@ -303,10 +322,11 @@ export class Renderer {
     const w = wid(p);
     if (p.alive) {
       v.deathT = 0;
-      const eyeY = p.y + EYE_H;
+      const ip = interp(p, state.alpha ?? 1);
+      const eyeY = ip.y + EYE_H;
       if (v.camY == null || Math.abs(v.camY - eyeY) > 1.5) v.camY = eyeY;
       v.camY += (eyeY - v.camY) * Math.min(1, dt * 18);
-      cam.position.set(p.x, v.camY, p.z);
+      cam.position.set(ip.x, v.camY, ip.z);
       v.camKick *= Math.exp(-dt * 12);
       cam.rotation.set(p.pitch + v.camKick, p.yaw, 0);
     } else {
@@ -408,7 +428,7 @@ export class Renderer {
           a.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
           a.flash.scale.setScalar(0.6); this.scene.add(a.flash);
         }
-        a.flash.position.copy(wp); a.flash.visible = true; a.muzzleT = 0.05;
+        a.flash.position.copy(wp); a.flash.visible = true; a.muzzleT = 0.05; a.kick = 1;
       }
     }
     const pellets = ev.e;

@@ -37,6 +37,7 @@ export class Hud {
         <div class="xhair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b></b></div>
         <div class="hitm">✕</div>
         <div class="tag">${esc(labels[i] || '')}</div>
+        <canvas class="minimap" width="340" height="340"></canvas>
         <div class="powers"></div>
         <div class="streak"></div>
         <div class="center"></div>
@@ -49,10 +50,43 @@ export class Hud {
       return {
         pid, el, xhair: q('.xhair'), hitm: q('.hitm'), hp: q('.hpnum'), hpbar: q('.hpbar i'), shbar: q('.shbar i'), shwrap: q('.shbar'),
         wname: q('.wname'), ammo: q('.ammo'), slots: q('.slots'), powers: q('.powers'), streak: q('.streak'), center: q('.center'),
+        mm: q('.minimap'), mmT: 0,
         death: q('.death'), vignette: q('.vignette'), scope: q('.scope'), dmgind: q('.dmgind'), prot: q('.prot'),
         hitT: 0, centerT: 0, vigT: 0, last: {},
       };
     });
+  }
+
+  // Pre-render the top-down map once (height-shaded); teammates are drawn on top each update.
+  setMap(map) {
+    const S = 340, c = document.createElement('canvas'); c.width = c.height = S;
+    const x = c.getContext('2d');
+    const k = S / map.size, h = map.size / 2;
+    x.fillStyle = '#0d1016'; x.fillRect(0, 0, S, S);
+    const shade = y => { const t = Math.max(0, Math.min(1, (y - map.floorY) / 13)); const v = 40 + t * 150; return `rgb(${v * 0.85 | 0},${v * 0.92 | 0},${v | 0})`; };
+    const boxes = map.boxes.filter(b => !b.noCollide).sort((a, b) => a.maxY - b.maxY);
+    for (const b of boxes) {
+      x.fillStyle = shade(b.maxY);
+      x.fillRect((b.minX + h) * k, (b.minZ + h) * k, Math.max(1, (b.maxX - b.minX) * k), Math.max(1, (b.maxZ - b.minZ) * k));
+    }
+    this.mapBg = c; this.mapK = k; this.mapHalf = h;
+  }
+
+  drawMinimap(v, p, state) {
+    if (!this.mapBg) return;
+    const x = v.mm.getContext('2d'), S = v.mm.width, k = this.mapK, h = this.mapHalf;
+    x.clearRect(0, 0, S, S);
+    x.globalAlpha = 0.85; x.drawImage(this.mapBg, 0, 0); x.globalAlpha = 1;
+    const arrow = (px, pz, yaw, color, size, outline) => {
+      x.save(); x.translate((px + h) * k, (pz + h) * k); x.rotate(-yaw);
+      x.beginPath(); x.moveTo(0, -size); x.lineTo(size * 0.7, size * 0.75); x.lineTo(0, size * 0.35); x.lineTo(-size * 0.7, size * 0.75); x.closePath();
+      x.fillStyle = color; x.fill(); x.lineWidth = 2; x.strokeStyle = outline; x.stroke(); x.restore();
+    };
+    for (const q of state.players.values()) {
+      if (q.id === p.id || q.team !== p.team || !q.alive) continue;   // teammates only
+      arrow(q.x, q.z, q.yaw, TEAMS[q.team].css, 9, '#000');
+    }
+    if (p.alive) arrow(p.x, p.z, p.yaw, '#ffffff', 12, '#000');
   }
 
   message(pid, html, dur = 2) {
@@ -144,6 +178,8 @@ export class Hud {
         set(v, 'death', v.death, `<div class="big">ELIMINATED</div>${killer ? `<div>by <span style="color:${TEAMS[killer.team].css}">${esc(killer.name)}</span></div>` : ''}<div class="rs">${state.over ? '' : 'Respawning in ' + t.toFixed(1)}</div>`);
         v.death.classList.remove('hidden');
       } else v.death.classList.add('hidden');
+      v.mmT -= dt;
+      if (v.mmT <= 0) { v.mmT = 1 / 20; this.drawMinimap(v, p, state); }
       // timers
       v.hitT = Math.max(0, v.hitT - dt); v.hitm.style.opacity = v.hitT > 0 ? 1 : 0;
       v.vigT = Math.max(0, v.vigT - dt);

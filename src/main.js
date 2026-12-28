@@ -151,6 +151,7 @@ class LocalSession {
     renderer.loadMap(g.map);
     renderer.setPickups(g.pickups);
     hud.setViews(this.localIds, humans.map(h => h.label));
+    hud.setMap(g.map);
     this.helpText = c.mode === 'split'
       ? '<b>P1</b> (left): WASD + mouse, click = fire, Space = jump<br><b>P2</b> (right): Arrows, Enter = fire, Right Shift = jump, / = switch gun<br>Hold Tab for scoreboard · Esc to pause'
       : 'WASD move · mouse aim · click fire · right-click aim/scope · Space jump · R reload · Q switch · Tab scoreboard · Esc pause';
