@@ -369,6 +369,41 @@ function neon() {
   };
 }
 
+// Battlefield decor: burnt-out tanks, crashed helicopters, fires. Wrecks get an invisible collision box
+// (cover + bot navigation). Candidates that overlap structures, pits or spawn zones are skipped.
+const DECOR = {
+  foundry: [['tank', -22, -6, 0.3], ['tank', 24, 4, 2.6], ['heli', -44, 30, 1.2], ['heli', 45, -28, -0.6], ['tank', -50, 8, 1.6], ['fire', 10, -20], ['fire', -8, 22], ['fire', 52, 48]],
+  canyon: [['tank', -24, 20, 0.8], ['tank', 26, -18, -2.2], ['heli', 0, 30, 0.4], ['heli', -30, -12, 2.0], ['heli', 32, 8, -1.2], ['fire', 20, 22], ['fire', -18, -26], ['fire', 48, -48]],
+  neon: [['tank', -12, 44, 1.4], ['tank', 14, -46, 0.2], ['heli', -38, 12, 2.4], ['heli', 52, 6, 0.9], ['fire', 0, 20], ['fire', -20, -12], ['fire', 22, 12]],
+};
+function addDecor(m) {
+  m.decor = [];
+  const overlaps = (a) => m.boxes.some(b => !b.ground && a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ && b.maxY > 0.01 && b.minY < 2.5);
+  const hasGround = (x, z) => m.floorY >= 0 || m.boxes.some(b => b.ground && x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ);
+  // hand-picked spots first, then a seeded search for open ground until each map has enough wrecks/fires
+  let seed = [...m.id].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const want = { tank: 4, heli: 3, fire: 6 }, have = { tank: 0, heli: 0, fire: 0 };
+  const half = m.size / 2 - 10;
+  const cands = [...(DECOR[m.id] || [])];
+  for (let i = 0; i < 600; i++) { const kind = ['tank', 'heli', 'fire'][i % 3]; cands.push([kind, (rnd() * 2 - 1) * half, (rnd() * 2 - 1) * half, rnd() * Math.PI * 2]); }
+  for (const [kind, x, z, yaw = 0] of cands) {
+    if (have[kind] >= want[kind]) continue;
+    if (!hasGround(x, z) || m.spawns.flat().some(s => Math.hypot(s.x - x, s.z - z) < 10)) continue;
+    // axis-aligned collision footprint (wrecks are rotated to the nearest quarter turn for collision)
+    const q = Math.round(yaw / (Math.PI / 2)) & 1;
+    const [w, d, h] = kind === 'tank' ? [3.4, 6.4, 2.3] : kind === 'heli' ? [3.2, 8.5, 2.8] : [1.6, 1.6, 0.6];
+    const hw = (q ? d : w) / 2, hd = (q ? w : d) / 2;
+    const box = { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd, minY: 0, maxY: h, mat: 'concrete', hidden: true, decor: kind };
+    if (overlaps({ ...box, minX: box.minX - 1, maxX: box.maxX + 1, minZ: box.minZ - 1, maxZ: box.maxZ + 1 })) continue;
+    if (m.decor.some(d => Math.hypot(d.x - x, d.z - z) < 14)) continue;
+    have[kind]++;
+    if (kind !== 'fire') m.boxes.push(box);
+    m.decor.push({ kind, x, z, yaw: q ? Math.PI / 2 + (yaw - Math.round(yaw / (Math.PI / 2)) * Math.PI / 2) * 0.3 : (yaw - Math.round(yaw / (Math.PI / 2)) * Math.PI / 2) * 0.3 + (Math.round(yaw / Math.PI) & 1) * Math.PI });
+  }
+  return m;
+}
+
 // Maps are authored at 1x and scaled up horizontally (heights unchanged, so stairs/jumps/cover still work).
 // Bigger arenas give room for vehicles and helicopter drops.
 export const MAP_SCALE = 1.5;
@@ -378,10 +413,11 @@ function scaleMap(m, k = MAP_SCALE) {
   m.boxes = m.boxes.map(b => ({ ...b, minX: sx(b.minX), maxX: sx(b.maxX), minZ: sx(b.minZ), maxZ: sx(b.maxZ) }));
   m.spawns = m.spawns.map(zone => zone.map(s => ({ ...s, x: sx(s.x), z: sx(s.z) })));
   m.pickups = m.pickups.map(p => ({ ...p, x: sx(p.x), z: sx(p.z) }));
+  if (m.decor) m.decor = m.decor.map(d => ({ ...d, x: sx(d.x), z: sx(d.z), s: k }));
   if (m.water) m.water = m.water.map(w => ({ ...w, minX: sx(w.minX), maxX: sx(w.maxX), minZ: sx(w.minZ), maxZ: sx(w.maxZ), routes: w.routes.map(r => r.map(([x, z]) => [sx(x), sx(z)])) }));
   m.theme = { ...m.theme, fogNear: m.theme.fogNear * k, fogFar: m.theme.fogFar * k };
   return m;
 }
 
-export const MAPS = [foundry(), canyon(), neon()].map(m => scaleMap(m));
+export const MAPS = [foundry(), canyon(), neon()].map(m => scaleMap(addDecor(m)));
 export const MAP_BY_ID = Object.fromEntries(MAPS.map(m => [m.id, m]));

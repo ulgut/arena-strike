@@ -1,7 +1,7 @@
 // Three.js renderer: map building, avatars, first-person viewmodels, effects.
 import * as THREE from 'three';
 import { getTexture, radialSprite, textSprite } from './textures.js';
-import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute, makeJeep, makeTank, makeBoat } from './models.js';
+import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute, makeJeep, makeTank, makeBoat, makeTankWreck, makeHeliWreck, makeDebris } from './models.js';
 import { EYE_H, CROUCH_EYE, TEAMS, EMOTES } from '../sim/constants.js';
 import { WEAPONS } from '../sim/weapons.js';
 import { sfx } from './audio.js';
@@ -132,6 +132,7 @@ export class Renderer {
     // static geometry, merged per material
     const groups = new Map();
     map.boxes.forEach((b, i) => {
+      if (b.hidden) return;   // decor collision volumes (the wreck model is drawn instead)
       const key = b.mat;
       if (!groups.has(key)) groups.set(key, { pos: [], nor: [], uv: [], col: [], idx: [] });
       // Anti z-fighting: inflate every box by a few mm, different per box, so faces that share a plane
@@ -186,6 +187,26 @@ export class Renderer {
       wm.position.set((w.minX + w.maxX) / 2, w.y, (w.minZ + w.maxZ) / 2);
       wm.receiveShadow = true;
       scene.add(wm);
+    }
+    // battlefield decor: wrecks + fires (flames are flickering additive sprites, smoke columns rise and loop)
+    this.fires = [];
+    const flameTex = radialSprite('rgba(255,150,40,1)'), smokeTex2 = radialSprite('rgba(95,92,88,1)');
+    for (const d of map.decor || []) {
+      const base = new THREE.Group();
+      base.position.set(d.x, 0, d.z); base.rotation.y = d.yaw;
+      base.add(d.kind === 'tank' ? makeTankWreck() : d.kind === 'heli' ? makeHeliWreck() : makeDebris());
+      scene.add(base);
+      const fx = new THREE.Group(); fx.position.set(d.x, d.kind === 'heli' ? 1.5 : d.kind === 'tank' ? 1.6 : 0.3, d.z); scene.add(fx);
+      const flames = [], smoke = [];
+      for (let i = 0; i < 5; i++) {
+        const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+        f.position.set((Math.random() - 0.5) * 1.2, 0.3 + i * 0.25, (Math.random() - 0.5) * 1.2); fx.add(f); flames.push({ s: f, ph: Math.random() * 6 });
+      }
+      for (let i = 0; i < 6; i++) {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex2, transparent: true, depthWrite: false, opacity: 0.5 }));
+        fx.add(s); smoke.push({ s, t: i / 6 });
+      }
+      this.fires.push({ fx, flames, smoke, x: d.x, z: d.z, big: d.kind !== 'fire' });
     }
     // pickups
     this.pickupMeshes = [];
@@ -380,6 +401,14 @@ export class Renderer {
     }
 
     this.updateEnts(state, dt);
+    for (const fire of this.fires || []) {
+      for (const f of fire.flames) { const k = 0.75 + Math.sin(time * 11 + f.ph) * 0.18 + Math.sin(time * 23 + f.ph * 2) * 0.1; f.s.scale.setScalar((fire.big ? 1.6 : 1.1) * k); f.s.material.opacity = 0.75 + 0.25 * Math.sin(time * 17 + f.ph); }
+      for (const sm of fire.smoke) {
+        sm.t = (sm.t + dt * 0.12) % 1;
+        sm.s.position.set(Math.sin(sm.t * 6 + fire.x) * sm.t * 1.5, 1 + sm.t * (fire.big ? 14 : 8), Math.cos(sm.t * 5) * sm.t);
+        sm.s.scale.setScalar(1.2 + sm.t * (fire.big ? 6 : 4)); sm.s.material.opacity = 0.3 * (1 - sm.t) * Math.min(1, sm.t * 6);
+      }
+    }
     for (const b of this.booms) if (b.life > 0) {
       b.t += dt; const k = b.t / b.life;
       if (k >= 1) { b.life = 0; b.f.visible = b.sm.visible = b.ring.visible = false; continue; }

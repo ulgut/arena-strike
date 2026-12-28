@@ -472,3 +472,44 @@ export function mergeAll(parents) {
   for (const p of parents) vc = mergeChildren(p, vc);
   return vc;
 }
+
+// ---------------------------------------------------------------- battlefield decor
+const charMat = new THREE.MeshStandardMaterial({ color: 0x24211e, roughness: 1, metalness: 0.2 });
+const rustMat = new THREE.MeshStandardMaterial({ color: 0x5a3220, roughness: 1, metalness: 0.1 });
+function burn(obj) {
+  let i = 0;
+  const drop = [];
+  obj.traverse(o => { if (!o.isMesh) return; if (o.material.transparent || o.material.isMeshBasicMaterial) { drop.push(o); return; } o.material = (i++ % 3 === 0) ? rustMat : charMat; o.castShadow = true; o.receiveShadow = true; });
+  for (const o of drop) o.parent.remove(o);   // rotor blur discs, lamps, glows
+  return obj;
+}
+
+export function makeTankWreck() {
+  const t = makeTank(0);
+  burn(t);
+  const tur = t.userData.turret;
+  tur.rotation.y = 0.9; tur.rotation.z = 0.12; tur.position.y += 0.15;   // turret knocked askew
+  t.rotation.z = 0.04;
+  return t;
+}
+
+export function makeHeliWreck() {
+  const h = makeHeli(0);
+  burn(h);
+  h.rotation.z = 1.25;                                 // lying on its side
+  h.position.y = 1.2;
+  const r = h.userData.rotor; r.rotation.set(0.5, 0.7, 0.3);   // bent rotor
+  r.children.forEach((b, i) => { if (b.isMesh) b.rotation.x = (i % 2 ? 0.4 : -0.3); });
+  h.userData.ramp.rotation.x = 0.2;
+  return h;
+}
+
+export function makeDebris() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 6; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.3 + Math.random() * 0.6, 0.15 + Math.random() * 0.3, 0.3 + Math.random() * 0.6), i % 2 ? charMat : rustMat);
+    m.position.set((Math.random() - 0.5) * 1.4, 0.1, (Math.random() - 0.5) * 1.4); m.rotation.set(Math.random(), Math.random() * 3, Math.random());
+    m.castShadow = true; g.add(m);
+  }
+  return g;
+}
