@@ -91,7 +91,7 @@
         </div>
       </div>
       <p id="online-status" class="status"></p>
-      <p class="fine">Different networks need STUN on (default). Very strict networks (some school/office Wi-Fi, mobile hotspots) may also need your own TURN relay — see Controls → Network.</p>
+      <p class="fine">Playing across different networks needs STUN on (default, Controls → Network).</p>
       <div class="row"><button data-go="main">← Back</button></div>
     </section>
 
@@ -143,11 +143,6 @@
       <div class="field"><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.05"></div>
       <h3>Network (online play)</h3>
       <label class="check"><input type="checkbox" id="net-stun"> Use public STUN (needed to connect across different networks; only reveals your public address, never game data)</label>
-      <div class="grid2">
-        <label class="field"><span>TURN relay URL(s) <small>(optional, your own server)</small></span><input id="net-turn-urls" placeholder="turn:your.server:3478"></label>
-        <label class="field"><span>TURN username / password</span><div class="row tight"><input id="net-turn-user" placeholder="user"><input id="net-turn-pass" type="password" placeholder="password"></div></label>
-      </div>
-      <label class="check"><input type="checkbox" id="net-force-relay"> Force all traffic through the TURN relay</label>
       <div class="field"><span>Graphics backend</span><div class="seg" id="seg-gpu"><button data-v="webgpu">WebGPU</button><button data-v="webgl">WebGL2</button></div></div>
       <div class="row"><button data-go="main">← Back</button></div>
     </section>

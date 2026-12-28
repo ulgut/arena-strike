@@ -228,7 +228,7 @@ export class ClientSession {
       this.link.send({ t: 'ping', c: now() });
       this.link.routeType().then(rt => { this.route = rt; });
       const el = document.querySelector('#netinfo');
-      if (el) el.textContent = `ping ${Math.round(this.rtt * 1000)} ms · ${({ host: 'same network', srflx: 'direct', prflx: 'direct', relay: 'TURN relay' })[this.route] || 'connecting'}`;
+      if (el) el.textContent = `ping ${Math.round(this.rtt * 1000)} ms · ${({ host: 'same network', srflx: 'direct', prflx: 'direct' })[this.route] || 'connecting'}`;
     }
   }
 

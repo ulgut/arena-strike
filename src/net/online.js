@@ -7,7 +7,7 @@ import { MAP_BY_ID } from '../sim/maps.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const ROUTE = { host: 'same network', srflx: 'direct', prflx: 'direct', relay: 'TURN relay' };
+const ROUTE = { host: 'same network', srflx: 'direct', prflx: 'direct' };
 
 async function shareLink(url, text, btn) {
   if (navigator.share) {
@@ -98,14 +98,11 @@ export class Online {
 
   status(msg, where = '#online-status') { const el = $(where); if (el) el.textContent = msg; }
 
-  // ------------------------------------------------------------ settings (STUN / TURN)
+  // ------------------------------------------------------------ settings (STUN)
   setupNetSettings() {
     const s = netSettings();
     $('#net-stun').checked = s.stun;
-    $('#net-turn-urls').value = s.turnUrls; $('#net-turn-user').value = s.turnUser; $('#net-turn-pass').value = s.turnPass;
-    $('#net-force-relay').checked = s.forceRelay;
-    const save = () => saveNetSettings({ stun: $('#net-stun').checked, turnUrls: $('#net-turn-urls').value.trim(), turnUser: $('#net-turn-user').value, turnPass: $('#net-turn-pass').value, forceRelay: $('#net-force-relay').checked });
-    for (const id of ['#net-stun', '#net-turn-urls', '#net-turn-user', '#net-turn-pass', '#net-force-relay']) $(id).onchange = save;
+    $('#net-stun').onchange = () => saveNetSettings({ stun: $('#net-stun').checked });
   }
 
   // ------------------------------------------------------------ host

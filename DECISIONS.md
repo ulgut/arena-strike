@@ -36,8 +36,8 @@ Decisions made while building, with the reasoning. Anything here can be revisite
   Clients are trusted for their own position (fine among friends; not cheat-proof).
 - **STUN on by default** (Google/Cloudflare). It only reveals your public IP/port to that server, never game data.
   Turn it off for LAN-only play with zero external contact.
-- **Optional TURN relay** (your own server) for strict networks where direct connections fail
-  (some school/office Wi-Fi, mobile hotspots). Without TURN, roughly 10–20% of network combinations can't connect directly.
+- **No TURN relay.** Some strict networks (school/office Wi-Fi, some hotspots; roughly 10–20% of network combinations)
+  can't connect directly; that's accepted to keep zero relay servers.
 - Earlier iterations used PeerJS, then public MQTT brokers for room codes; both were removed in favour of zero external peering dependencies.
 
 ## Persistence

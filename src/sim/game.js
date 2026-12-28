@@ -145,6 +145,7 @@ export class Game {
           let aim = forwardFrom(p.yaw, p.pitch);
           if (p.aimAssist) aim = this.assistAim(p, aim);
           const res = weaponTick(p, now, inp, aim);
+          inp.reload = false;   // one-shot (latched by the client until a tick consumes it)
           if (res) this.fireShot(p, this.eye(p), res.pellets, res.weapon, 0);
           // gadget taps are latched until a tick consumes them
           if (inp.gren) { useGadget(this, p, 'gren', inp.throwDir || aim); inp.gren = false; }

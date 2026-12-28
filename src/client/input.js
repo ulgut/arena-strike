@@ -83,7 +83,7 @@ export function aimMode() {
 
 // One-shot actions survive until a simulation tick consumes them (frames can run with zero ticks).
 export function latch(prev, inp) {
-  if (prev) for (const k of ['gren', 'cam', 'cmd', 'emote', 'chute']) if (prev[k] && !inp[k]) inp[k] = prev[k];
+  if (prev) for (const k of ['gren', 'cam', 'cmd', 'emote', 'chute', 'reload']) if (prev[k] && !inp[k]) inp[k] = prev[k];
   return inp;
 }
 
@@ -163,7 +163,7 @@ export class P1Controller {
       const trackpadFire = mode === 'trackpad' && this.ads && I.mouse.b2 && !this.b2Aims;
       inp.fire = I.mouse.b0 || (!p.ride && I.k('KeyF')) || trackpadFire;
       inp.bail = !!p.ride && I.tap('KeyF');
-      inp.reload = I.k('KeyR');
+      inp.reload = I.k('KeyR') || I.tap('KeyR');
       inp.swap = I.k('KeyQ') || I.mouse.wheel !== 0;
       if (I.k('Digit1') && p.cur !== 0) inp.swap = true;
       if (I.k('Digit2') && p.cur !== 1) inp.swap = true;

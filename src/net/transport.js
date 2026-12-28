@@ -10,15 +10,15 @@
 //
 // Topology: star. The host's browser runs the match and relays all game state between players.
 //
-// ICE: optional public STUN (lets peers on different networks discover their public address; it never
-// sees game traffic) + optional TURN relay if you configure your own. With both off, LAN only.
+// ICE: public STUN (lets peers on different networks discover their public address; it never sees game
+// traffic). With STUN off, LAN only.
 
 const STUN_DEFAULT = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
 
 export function netSettings() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem('fpsg1.net') || '{}'); } catch { /* ignore */ }
-  return { stun: s.stun !== false, turnUrls: s.turnUrls || '', turnUser: s.turnUser || '', turnPass: s.turnPass || '', forceRelay: !!s.forceRelay };
+  return { stun: s.stun !== false };
 }
 export function saveNetSettings(s) { localStorage.setItem('fpsg1.net', JSON.stringify(s)); }
 
@@ -26,8 +26,7 @@ function rtcConfig() {
   const s = netSettings();
   const iceServers = [];
   if (s.stun) iceServers.push({ urls: STUN_DEFAULT });
-  if (s.turnUrls) iceServers.push({ urls: s.turnUrls.split(',').map(x => x.trim()).filter(Boolean), username: s.turnUser, credential: s.turnPass });
-  return { iceServers, iceTransportPolicy: s.forceRelay && s.turnUrls ? 'relay' : 'all' };
+  return { iceServers };
 }
 
 // ---------------------------------------------------------------- Link (one peer connection)
@@ -57,7 +56,7 @@ export class Link {
   }
   _closed() { if (this.closed) return; this.closed = true; this.onclose && this.onclose(this); }
   close() { try { this.pc.close(); } catch { /* ignore */ } this._closed(); }
-  // 'host' = same network, 'srflx'/'prflx' = direct across the internet, 'relay' = through TURN
+  // 'host' = same network, 'srflx'/'prflx' = direct across the internet
   async routeType() {
     try {
       const stats = await this.pc.getStats();
@@ -250,8 +249,8 @@ function diagnose(localSdp, remoteSdp, pc) {
   const s = netSettings();
   let why = `Couldn't open a direct connection (ICE ${pc.iceConnectionState}). You offered: ${mine.join(', ') || 'no addresses'}; host offered: ${[...remoteTypes].join(', ') || 'none'}.`;
   if (!s.stun) why += ' STUN is OFF — only same-Wi-Fi play can work. Turn it on in Controls → Network.';
-  else if (!c.srflx && !c.srflx6) why += ' Your network blocked STUN (no public address found) — try a different network or add a TURN relay.';
-  else why += ' Tips: make sure the host used your LATEST join link; on the same Wi-Fi check "client/AP isolation" is off; strict networks (school/office/hotspot) need a TURN relay (Controls → Network).';
+  else if (!c.srflx && !c.srflx6) why += ' Your network blocked STUN (no public address found) — try a different network.';
+  else why += ' Tips: make sure the host used your LATEST join link; on the same Wi-Fi check "client/AP isolation" is off; some strict networks (school/office Wi-Fi, hotspots) block direct connections.';
   return why;
 }
 
