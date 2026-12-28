@@ -164,7 +164,9 @@ export class Hud {
   update(state, dt) {
     // score bar
     const sc = state.teamScores;
-    const html = sc.map((s, t) => `<div class="team" style="--c:${TEAMS[t].css}"><span class="tn">${TEAMS[t].name}</span><span class="ts">${s}</span><div class="tp"><i style="width:${Math.min(100, s / state.killTarget * 100)}%"></i></div></div>`).join('') +
+    const meP = this.views[0] && state.players.get(this.views[0].pid);
+    const myTeam = meP ? meP.team : -1;
+    const html = sc.map((s, t) => `<div class="team ${t === myTeam ? 'mine' : ''}" style="--c:${TEAMS[t].css}">${t === myTeam ? '<span class="you">YOU</span>' : ''}<span class="tn">${TEAMS[t].name}</span><span class="ts">${s}</span><div class="tp"><i style="width:${Math.min(100, s / state.killTarget * 100)}%"></i></div></div>`).join('') +
       `<div class="target">First to ${state.killTarget}</div>`;
     if (html !== this._sb) { this.scorebar.innerHTML = html; this._sb = html; }
 
@@ -289,7 +291,8 @@ export class Hud {
   showScoreboard(state, show, title = '') {
     this.scoreboard.classList.toggle('hidden', !show);
     if (!show) return;
-    this.scoreboard.innerHTML = scoreboardHTML(state, title);
+    const meP = this.views[0] && state.players.get(this.views[0].pid);
+    this.scoreboard.innerHTML = scoreboardHTML(state, title, meP ? meP.team : -1);
   }
 }
 
@@ -297,14 +300,14 @@ function set(v, key, el, html) {
   if (v.last[key] !== html) { el.innerHTML = html; v.last[key] = html; }
 }
 
-export function scoreboardHTML(state, title = '') {
+export function scoreboardHTML(state, title = '', myTeam = -1) {
   const players = [...state.players.values()];
   let html = title ? `<h2>${title}</h2>` : '';
   html += '<div class="sb-teams">';
   const order = state.teamScores.map((s, t) => t).sort((a, b) => state.teamScores[b] - state.teamScores[a]);
   for (const t of order) {
     const rows = players.filter(p => p.team === t).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
-    html += `<div class="sb-team" style="--c:${TEAMS[t].css}"><div class="sb-head"><span>${TEAMS[t].name}${state.over && state.winner === t ? ' 🏆' : ''}</span><b>${state.teamScores[t]}</b></div>
+    html += `<div class="sb-team ${t === myTeam ? 'mine' : ''}" style="--c:${TEAMS[t].css}"><div class="sb-head"><span>${t === myTeam ? '<b class="you">YOU</b> ' : ''}${TEAMS[t].name}${state.over && state.winner === t ? ' 🏆' : ''}</span><b>${state.teamScores[t]}</b></div>
       <table><tr><th>Player</th><th>K</th><th>D</th><th>K/D</th><th>Best streak</th></tr>
       ${rows.map(p => `<tr class="${p.isBot ? 'bot' : 'human'}"><td>${esc(p.name)}</td><td>${p.kills}</td><td>${p.deaths}</td><td>${(p.deaths ? p.kills / p.deaths : p.kills).toFixed(2)}</td><td>${p.bestStreak ?? p.best ?? 0}</td></tr>`).join('')}
       </table></div>`;

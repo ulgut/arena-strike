@@ -4,12 +4,11 @@ import { boot, GPU, RENDER_Q } from './helpers.js';
 const local = url => url.replace(/^https?:\/\/[^/]+/, '').replace('/#', `/?gpu=${GPU}${RENDER_Q}#`);
 
 // Lazer-style flow: host creates an INVITE link, the friend opens it and gets a REPLY link, the host clicks the reply.
-for (const variant of ['chrome-to-chrome', 'friend ignores derived ICE credentials', 'host entered LAN IP', 'host clicks the reply 20s later'])
+for (const variant of ['host clicks the reply right away', 'host clicks the reply 20s later'])
 test(`online (${variant}): invite -> friend opens it -> reply -> host clicks it -> match with replicated movement + shooting`, async ({ browser }) => {
   const hctx = await browser.newContext(), cctx = await browser.newContext();
   const host = await hctx.newPage();
   await boot(host, { name: 'Hosty' });
-  if (variant.includes('LAN')) await host.evaluate(() => localStorage.setItem('fpsg1.lanip', '192.168.1.200'));
   await host.locator('[data-go="online"]').first().click(); await host.locator('#btn-host').click();
   await host.locator('#lobby-invite .inv-create').click();
   await expect(host.locator('#lobby-invite .inv-link')).toHaveValue(/#j=/);
@@ -18,7 +17,7 @@ test(`online (${variant}): invite -> friend opens it -> reply -> host clicks it 
 
   // the friend opens the invite link -> their reply link appears
   const cli = await cctx.newPage();
-  await cli.addInitScript((nd) => { if (!sessionStorage.getItem('b')) { sessionStorage.setItem('b', 1); localStorage.setItem('fpsg1.name1', 'Joiner'); if (nd) localStorage.setItem('fpsg1.noderive', '1'); } }, variant.includes('ignores'));
+  await cli.addInitScript(() => { if (!sessionStorage.getItem('b')) { sessionStorage.setItem('b', 1); localStorage.setItem('fpsg1.name1', 'Joiner'); } });
   await cli.goto(local(invite));
   await expect(cli.locator('#join-code-out')).toHaveValue(/#r=/, { timeout: 90_000 });
   const reply = await cli.locator('#join-code-out').inputValue();

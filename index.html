@@ -76,13 +76,13 @@
       <div class="grid2">
         <div class="card-box">
           <h3>Host a game</h3>
-          <p class="fine">Open a lobby, create an invite link for each friend, and click the reply link they send back.</p>
+          <p class="fine">Open a lobby and send each friend an <b>invite link</b>. They open it and send you back a <b>reply link</b> — click it and they're in.</p>
           <button id="btn-host" class="primary">Host a game</button>
         </div>
         <div class="card-box">
-          <h3>Join a game</h3>
-          <p class="fine">Open the <b>invite link</b> your host sent you — or paste it here:</p>
-          <div class="row tight"><input id="join-invite-in" placeholder="invite link or code"><button id="btn-join" class="primary">Join</button></div>
+          <h3>Joining?</h3>
+          <p class="fine">Ask the host for an invite link and <b>just open it</b>. (Or paste it here:)</p>
+          <div class="row tight"><input id="join-invite-in" placeholder="invite link"><button id="btn-join">Join</button></div>
           <div id="join-step2" class="hidden">
             <p class="fine">Send this <b>reply link</b> back to the host (keep this tab open):</p>
             <input id="join-code-out" readonly>
@@ -91,9 +91,6 @@
         </div>
       </div>
       <p id="online-status" class="status"></p>
-      <div class="lanbox"><label>🏠 Same Wi-Fi? Your computer's local IP <small>(optional — only one player needs it)</small></label>
-        <div class="row tight"><input class="lanip" placeholder="your local IP address" inputmode="decimal"><span class="lanip-ok fine"></span></div>
-        <p class="fine">Mac: System Settings → Wi-Fi → Details → IP address. Windows: Settings → Network → Wi-Fi → properties. Then make a NEW join/reply link.</p></div>
       <details class="manual netlog"><summary>🔧 Connection debug log</summary><button class="netlog-copy">Copy debug log</button><pre></pre></details>
       <p class="fine">Same Wi-Fi on Macs? Each player must allow their browser in <b>System Settings → Privacy &amp; Security → Local Network</b> (then fully quit and reopen the browser) — otherwise macOS silently blocks the connection. Playing across different networks needs STUN on (default, Controls → Network).</p>
       <div class="row"><button data-go="main">← Back</button></div>
@@ -105,9 +102,6 @@
       <p class="sub" id="lobby-sub"></p>
       <div id="lobby-teams" class="lobby-teams"></div>
       <p id="lobby-status" class="status"></p>
-      <div class="lanbox"><label>🏠 Same Wi-Fi? Your computer's local IP <small>(optional — only one player needs it)</small></label>
-        <div class="row tight"><input class="lanip" placeholder="your local IP address" inputmode="decimal"><span class="lanip-ok fine"></span></div>
-        <p class="fine">Mac: System Settings → Wi-Fi → Details → IP address. Windows: Settings → Network → Wi-Fi → properties. Then make a NEW join/reply link.</p></div>
       <details class="manual netlog"><summary>🔧 Connection debug log</summary><button class="netlog-copy">Copy debug log</button><pre></pre></details>
       <details id="lobby-invite-box" class="manual" open>
         <summary>➕ Add a player</summary>

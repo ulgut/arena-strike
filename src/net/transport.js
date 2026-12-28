@@ -163,8 +163,6 @@ function mungeCreds(sdp) {
 // accept the rewritten SDP but keep their own credentials; then the real ones must go into the code.
 async function setLocalShort(pc, desc) {
   const want = deriveCreds(fpOf(desc.sdp));
-  // debug: behave like a browser that ignores rewritten ICE credentials (used by the e2e suite)
-  if (localStorage.getItem('fpsg1.noderive')) { await pc.setLocalDescription(desc); return false; }
   try { await pc.setLocalDescription({ type: desc.type, sdp: mungeCreds(desc.sdp) }); }
   catch { await pc.setLocalDescription(desc); return false; }
   const got = pc.localDescription.sdp;
@@ -186,16 +184,8 @@ function pickCandidates(sdp) {
   };
 }
 
-// Same-Wi-Fi helper: browsers hide the LAN IP behind a random .local name but the PORT is real. If the player
-// tells us their LAN IP, we pair it with that port: the other side can then reach this machine directly,
-// without .local (mDNS) lookups or router hairpinning. Only one of the two players needs to set it.
-export const lanIp = () => { const v = (localStorage.getItem('fpsg1.lanip') || '').trim(); const parts = v.split('.'); return parts.length === 4 && parts.every(x => /^\d{1,3}$/.test(x) && +x <= 255) ? v : ''; };
-export const setLanIp = v => localStorage.setItem('fpsg1.lanip', (v || '').trim());
-
 function encodeDesc(sdp, isReply, derived, refFp) {
   const c = pickCandidates(sdp);
-  const ip = lanIp();
-  if (ip && c.mdns && !c.host4) { c.host4 = { addr: ip, port: c.mdns.port, typ: 'host' }; nlog('using entered LAN IP', ip + ':' + c.mdns.port, '(port of the hidden .local candidate)'); }
   let flags = isReply ? F.REPLY : 0;
   const body = [];
   if (!derived) {

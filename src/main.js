@@ -4,7 +4,7 @@ import { Input, P1Controller, HELP, latch, insertionPref } from './client/input.
 import { INSERTIONS } from './sim/vehicles.js';
 import { TouchControls, hasTouch, setupOrientation, goFullscreenLandscape } from './client/touch.js';
 import { Hud, scoreboardHTML } from './client/hud.js';
-import { initAudio, sfx, setVolume, audioDebug } from './client/audio.js';
+import { initAudio, sfx, setVolume } from './client/audio.js';
 import { recordMatch, boardRows, clearBoard } from './client/leaderboard.js';
 import { Game } from './sim/game.js';
 import { MAPS, MAP_BY_ID } from './sim/maps.js';
@@ -331,7 +331,8 @@ function showEnd(st, sess) {
   const standings = [...st.players.values()].map(p => ({ name: p.name, team: p.team, isBot: p.isBot, kills: p.kills, deaths: p.deaths, best: p.bestStreak ?? p.best ?? 0, heads: p.heads || 0, dmg: p.dmg || 0 }));
   if (!sess.recorded) { sess.recorded = true; recordMatch({ standings, winner: st.winner, mapName: st.map ? st.map.name : '', teamCount: st.teamScores.length, scores: st.teamScores }); }
   $('#end-title').innerHTML = `<span style="color:${TEAMS[st.winner].css}">${TEAMS[st.winner].name} team wins!</span> <small style="color:#9aa5b5">${st.teamScores.join(' – ')}</small>`;
-  $('#end-board').innerHTML = scoreboardHTML(st);
+  const mine = sess.localIds.map(id => st.players.get(id)).find(Boolean);
+  $('#end-board').innerHTML = scoreboardHTML(st, '', mine ? mine.team : -1);
   $('#end-again').classList.toggle('hidden', !!sess.isClient);
   $('#end-again').textContent = sess.isHost ? 'Back to lobby' : 'Play again';
   $('#menu').classList.remove('hidden');
@@ -430,7 +431,6 @@ function renderBoard() {
 
 window.__fps = { // debug/testing hooks (used by the e2e + performance tests)
   get session() { return session; },
-  audio: () => audioDebug(),
   get renderer() { return renderer; },
   // Run N full frames (sim + scene update + HUD + render) back-to-back and wait for the GPU.
   async bench(frames = 120) {
