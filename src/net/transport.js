@@ -186,8 +186,16 @@ function pickCandidates(sdp) {
   };
 }
 
+// Same-Wi-Fi helper: browsers hide the LAN IP behind a random .local name but the PORT is real. If the player
+// tells us their LAN IP, we pair it with that port: the other side can then reach this machine directly,
+// without .local (mDNS) lookups or router hairpinning. Only one of the two players needs to set it.
+export const lanIp = () => { const v = (localStorage.getItem('fpsg1.lanip') || '').trim(); return /^(10|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(\.\d{1,3})?$/.test(v) && v.split('.').length === 4 ? v : ''; };
+export const setLanIp = v => localStorage.setItem('fpsg1.lanip', (v || '').trim());
+
 function encodeDesc(sdp, isReply, derived) {
   const c = pickCandidates(sdp);
+  const ip = lanIp();
+  if (ip && c.mdns && !c.host4) { c.host4 = { addr: ip, port: c.mdns.port, typ: 'host' }; nlog('using entered LAN IP', ip + ':' + c.mdns.port, '(port of the hidden .local candidate)'); }
   let flags = isReply ? F.REPLY : 0;
   const body = [];
   if (!derived) {
@@ -311,7 +319,7 @@ function diagnose(localSdp, remoteSdp, pc) {
   let why = `Couldn't open a direct connection (ICE ${pc.iceConnectionState}). You offered: ${mine.join(', ') || 'no addresses'}; host offered: ${[...remoteTypes].join(', ') || 'none'}.`;
   if (!s.stun) why += ' STUN is OFF — only same-Wi-Fi play can work. Turn it on in Controls → Network.';
   else if (!c.srflx && !c.srflx6) why += ' Your network blocked STUN (no public address found) — try a different network.';
-  else why += ' Tips: make sure the host used your LATEST join link; on the same Wi-Fi check "client/AP isolation" is off; some strict networks (school/office Wi-Fi, hotspots) block direct connections.';
+  else why += ' Tips: make sure the host used your LATEST join link; on the same Wi-Fi enter your computer’s local IP in the 🏠 box (one player is enough), make NEW links, and check "client/AP isolation" is off; some strict networks (school/office Wi-Fi, hotspots) block direct connections.';
   return why;
 }
 

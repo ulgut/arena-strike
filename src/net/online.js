@@ -1,5 +1,5 @@
 // Online UI + lobby. Vanilla WebRTC with copy/paste codes; the host relays everything (star topology).
-import { createJoinCode, acceptJoinCode, decodeCode, netSettings, saveNetSettings, netlog, netlogListeners } from './transport.js';
+import { createJoinCode, acceptJoinCode, decodeCode, netSettings, saveNetSettings, netlog, netlogListeners, lanIp, setLanIp } from './transport.js';
 import { HostSession } from './host.js';
 import { ClientSession } from './client.js';
 import { TEAMS } from '../sim/constants.js';
@@ -44,6 +44,15 @@ export class Online {
     this.setupInvite($('#lobby-invite'));
     this.setupInvite($('#ctp-invite'));
     this.setupNetSettings();
+    for (const inp of document.querySelectorAll('.lanip')) {
+      inp.value = localStorage.getItem('fpsg1.lanip') || '';
+      inp.oninput = () => {
+        setLanIp(inp.value);
+        for (const o of document.querySelectorAll('.lanip')) if (o !== inp) o.value = inp.value;
+        for (const h of document.querySelectorAll('.lanip-ok')) h.textContent = !inp.value.trim() ? '' : lanIp() ? '✓ will be included in new links' : '✗ should look like 192.168.1.23';
+      };
+      inp.oninput();
+    }
     // live connection debug log (Online + Lobby screens)
     const render = () => { for (const el of document.querySelectorAll('.netlog pre')) { el.textContent = netlog.join('\n'); el.scrollTop = el.scrollHeight; } };
     netlogListeners.add(render); render();

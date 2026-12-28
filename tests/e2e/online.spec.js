@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { boot, GPU, RENDER_Q } from './helpers.js';
 
-for (const variant of ['chrome-to-chrome', 'joiner ignores derived ICE credentials']) test(`online (${variant}): join link -> host clicks it -> reply link -> joiner clicks it -> match with replicated movement + shooting`, async ({ browser }) => {
+for (const variant of ['chrome-to-chrome', 'joiner ignores derived ICE credentials', 'joiner entered LAN IP']) test(`online (${variant}): join link -> host clicks it -> reply link -> joiner clicks it -> match with replicated movement + shooting`, async ({ browser }) => {
   const hctx = await browser.newContext(), cctx = await browser.newContext();
   const host = await hctx.newPage(), cli = await cctx.newPage();
-  await boot(host, { name: 'Hosty' }); await boot(cli, { name: 'Joiner', noderive: variant !== 'chrome-to-chrome' });
+  await boot(host, { name: 'Hosty' }); await boot(cli, { name: 'Joiner', noderive: variant.includes('ignores') });
+  if (variant.includes('LAN')) await cli.evaluate(() => localStorage.setItem('fpsg1.lanip', '127.0.0.1'.replace('127.0.0.1', '192.168.1.200')));
   await host.locator('[data-go="online"]').first().click(); await host.locator('#btn-host').click();
   await cli.locator('[data-go="online"]').first().click(); await cli.locator('#btn-make-join').click();
   await expect(cli.locator('#join-code-out')).toHaveValue(/#j=/);
