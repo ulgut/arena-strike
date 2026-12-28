@@ -26,7 +26,7 @@ Decisions made while building, with the reasoning. Anything here can be revisite
 ## Online multiplayer
 - **Vanilla WebRTC, no libraries, no signaling/peering servers.** Players swap two compressed codes (JOIN, then REPLY)
   as one-click links (Share button → iMessage/AirDrop/etc). Clicking a link delivers it to the already-open game tab
-  (BroadcastChannel). Codes are as short as the protocol allows: join ≈ 74 chars, reply ≈ 52 chars.
+  (BroadcastChannel). Codes are kept short (~100 chars): flags + 32-byte DTLS fingerprint + LAN, public IPv4 and public IPv6 addresses.
   They carry only flags + the 32-byte DTLS fingerprint + ≤2 addresses. ICE credentials are *derived from the fingerprint*
   (set via SDP before setLocalDescription) so they aren't sent; replies omit the host's LAN address (it's learned
   peer-reflexively from the joiner's checks). The fingerprint is the security floor. A 5-letter room code would need

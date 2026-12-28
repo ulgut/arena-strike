@@ -8,6 +8,9 @@ export const WEAPONS = {
   sniper:  { id: 'sniper',  name: 'Sniper Rifle',  dmg: 95, head: 2.5, rate: 1.25, auto: false, mag: 5,  reload: 2.4, spread: 0.05,  zoomSpread: 0.0012, zoom: 4, pellets: 1, near: 300, far: 400, minF: 1, recoil: 0.07, range: 400 },
 };
 
+// Not carried by players: used by streak tech for damage/falloff.
+WEAPONS.drone = { id: 'drone', name: 'Attack Drone', dmg: 11, head: 1.5, rate: 0.3, auto: true, mag: 999, reload: 0, spread: 0.03, pellets: 1, near: 20, far: 50, minF: 0.6, recoil: 0, range: 60, hidden: true };
+
 export const PRIMARIES = ['rifle', 'smg', 'shotgun', 'sniper'];
 
 export function makeWeaponState(id) {

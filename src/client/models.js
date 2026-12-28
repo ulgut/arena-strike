@@ -153,3 +153,74 @@ export function makePickup(pk) {
   g.userData = { item, ring };
   return g;
 }
+
+// ---------------------------------------------------------------- tech: grenade, camera, drone, jet
+export function makeGrenade() {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.SphereGeometry(0.11, 10, 8), mat(0x3d5a2a, { roughness: 0.7 })));
+  g.add(mesh(box(0.06, 0.08, 0.06), mat(0x777777, { metalness: 0.6 }), 0, 0.12, 0));
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
+  led.position.set(0, 0.06, 0.09); g.add(led);
+  g.userData.led = led;
+  return g;
+}
+
+export function makeCamera(team) {
+  const tc = TEAMS[team].color;
+  const g = new THREE.Group();
+  g.add(mesh(box(0.12, 0.3, 0.06), mat(0x2b2f36), 0, -0.05, 0.12));               // wall bracket
+  const head = new THREE.Group(); g.add(head);
+  head.add(mesh(box(0.2, 0.18, 0.34), mat(0xd9dde3, { roughness: 0.5 })));
+  head.add(mesh(box(0.21, 0.04, 0.35), mat(tc), 0, 0.1, 0));
+  head.add(mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.06, 12).rotateX(Math.PI / 2), mat(0x111111, { metalness: 0.8, roughness: 0.2 }), 0, 0, -0.19));
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
+  led.position.set(0.06, 0.05, -0.17); head.add(led);
+  // view cone (what the camera can see), team-tinted
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 20, 1, true).rotateX(Math.PI / 2).translate(0, 0, -1.8),
+    new THREE.MeshBasicMaterial({ color: tc, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide }));
+  head.add(cone);
+  g.userData = { led, head };
+  return g;
+}
+
+export function makeDrone(team) {
+  const tc = TEAMS[team].color;
+  const g = new THREE.Group();
+  const body = mat(0x30353d, { metalness: 0.5, roughness: 0.4 });
+  g.add(mesh(box(0.5, 0.18, 0.5), body));
+  g.add(mesh(box(0.3, 0.08, 0.3), mat(tc, { emissive: tc, emissiveIntensity: 0.6 }), 0, 0.12, 0));
+  g.add(mesh(box(0.08, 0.08, 0.2), mat(0x111111), 0, -0.13, -0.18)); // gun
+  const rotors = [];
+  for (const [x, z] of [[0.42, 0.42], [-0.42, 0.42], [0.42, -0.42], [-0.42, -0.42]]) {
+    g.add(mesh(box(0.42, 0.04, 0.06), body, x / 2, 0.02, z / 2).rotateY(Math.atan2(x, z)));
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.01, 16), new THREE.MeshBasicMaterial({ color: 0x999999, transparent: true, opacity: 0.35, depthWrite: false }));
+    r.position.set(x, 0.09, z); g.add(r); rotors.push(r);
+    g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 8), body, x, 0.05, z));
+  }
+  const light = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: tc }));
+  light.position.set(0, -0.1, 0); g.add(light);
+  g.userData = { rotors, light };
+  return g;
+}
+
+export function makeJet(team) {
+  const tc = TEAMS[team].color;
+  const g = new THREE.Group();
+  const hull = mat(0x8a939e, { metalness: 0.5, roughness: 0.35 });
+  const dark = mat(0x3a4048, { metalness: 0.4 });
+  g.add(mesh(box(1.4, 1.2, 11), hull));                                            // fuselage
+  g.add(mesh(new THREE.ConeGeometry(0.75, 3, 10).rotateX(-Math.PI / 2), hull, 0, 0, -7));    // nose
+  g.add(mesh(box(0.9, 0.5, 2.2), mat(0x1a2a3a, { metalness: 0.8, roughness: 0.1 }), 0, 0.75, -3.2)); // canopy
+  const wing = new THREE.Shape(); wing.moveTo(0, -2.5); wing.lineTo(6.5, 2.2); wing.lineTo(6.5, 3.4); wing.lineTo(0, 3.6);
+  const wg = new THREE.ExtrudeGeometry(wing, { depth: 0.18, bevelEnabled: false }).rotateX(Math.PI / 2);
+  for (const s of [1, -1]) { const w = mesh(wg, hull); w.scale.x = s; g.add(w); }
+  // twin tail fins, swept back (shape x maps to -z after rotateY)
+  const tail = new THREE.Shape(); tail.moveTo(0.1, 0.4); tail.lineTo(2.6, 0.4); tail.lineTo(1.0, 3.6); tail.lineTo(0, 3.6);
+  const tg = new THREE.ExtrudeGeometry(tail, { depth: 0.14, bevelEnabled: false }).rotateY(Math.PI / 2).translate(0.07, 0, 5.6);
+  for (const s of [1, -1]) { const t = mesh(tg, dark); t.rotation.z = s * 0.25; g.add(t); }
+  g.add(mesh(box(3, 0.08, 1), mat(tc), 0, 0.62, 3.6));                             // team stripe
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(0.6, 16), new THREE.MeshBasicMaterial({ color: 0xffaa55, toneMapped: false }));
+  glow.position.set(0, 0, 5.52); g.add(glow);
+  g.scale.setScalar(1.3);
+  return g;
+}

@@ -83,10 +83,10 @@ function waitIce(pc, ms = 3000) {
 //   flags(1) + DTLS fingerprint(32) + at most two candidates.
 // ICE ufrag/pwd are DERIVED from the fingerprint (we set them via SDP before setLocalDescription), so they
 // aren't transmitted; if a browser refuses that, they're included and a flag says so.
-// Join codes carry one LAN (host/mDNS) + one public (srflx) address. Reply codes carry only the public
-// address: the host's LAN address is learned automatically (peer-reflexive) from the joiner's checks.
+// Both codes carry (when available): one LAN address (mDNS/host), the public IPv4 (srflx) and the
+// public IPv6 address. IPv6 often connects directly (no NAT) both on home Wi-Fi and across the internet.
 const ICE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const F = { REPLY: 1, CREDS: 2, MDNS: 4, HOST4: 8, SRFLX: 16, SAMEPORT: 32, RELAY: 64 };
+const F = { REPLY: 1, CREDS: 2, MDNS: 4, HOST4: 8, SRFLX: 16, SAMEPORT: 32, RELAY: 64, SRFLX6: 128 };
 
 function bitsToIce(bytes, n) {
   let acc = 0, bits = 0, i = 0, s = '';
@@ -134,6 +134,7 @@ function pickCandidates(sdp) {
     mdns: all.find(c => c.typ === 'host' && /^[0-9a-f-]{36}\.local$/i.test(c.addr)),
     host4: all.find(c => c.typ === 'host' && v4(c.addr) && !c.addr.startsWith('169.254.')),
     srflx: all.find(c => c.typ === 'srflx' && v4(c.addr)),
+    srflx6: all.find(c => (c.typ === 'srflx' || (c.typ === 'host' && !/\.local$/.test(c.addr))) && c.addr.includes(':') && !/^f[cde]/i.test(c.addr)),
     relay: all.find(c => c.typ === 'relay' && v4(c.addr)),
   };
 }
@@ -148,9 +149,8 @@ function encodeDesc(sdp, isReply, derived) {
     packIceStr(body, /a=ice-pwd:(\S+)/.exec(sdp)[1]);
   }
   body.push(...fpOf(sdp));
-  // LAN candidate: always in join codes; in replies only when there is no public address to offer
   let lanPort = -1;
-  if (!isReply || !c.srflx) {
+  {
     if (c.mdns) { flags |= F.MDNS; body.push(...c.mdns.addr.slice(0, 36).replace(/-/g, '').match(/../g).map(h => parseInt(h, 16)), c.mdns.port >> 8, c.mdns.port & 255); lanPort = c.mdns.port; }
     else if (c.host4) { flags |= F.HOST4; body.push(...c.host4.addr.split('.').map(Number), c.host4.port >> 8, c.host4.port & 255); lanPort = c.host4.port; }
   }
@@ -160,7 +160,14 @@ function encodeDesc(sdp, isReply, derived) {
     if (c.srflx.port === lanPort) flags |= F.SAMEPORT; else body.push(c.srflx.port >> 8, c.srflx.port & 255);
   }
   if (c.relay) { flags |= F.RELAY; body.push(...c.relay.addr.split('.').map(Number), c.relay.port >> 8, c.relay.port & 255); }
+  if (c.srflx6) { flags |= F.SRFLX6; body.push(...ip6Bytes(c.srflx6.addr), c.srflx6.port >> 8, c.srflx6.port & 255); }
   return new Uint8Array([flags, ...body]);
+}
+
+function ip6Bytes(addr) {
+  const parts = addr.split('::'), head = parts[0] ? parts[0].split(':') : [], tail = parts[1] ? parts[1].split(':') : [];
+  const groups = [...head, ...new Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail];
+  return groups.flatMap(g => { const v = parseInt(g || '0', 16); return [v >> 8, v & 255]; });
 }
 
 function decodeDesc(b) {
@@ -182,6 +189,7 @@ function decodeDesc(b) {
   } else if (flags & F.HOST4) { const a = ip4(); lanPort = port(); cands.push(['host', a, lanPort]); }
   if (flags & F.SRFLX) { const a = ip4(); cands.push(['srflx', a, flags & F.SAMEPORT ? lanPort : port()]); }
   if (flags & F.RELAY) { const a = ip4(); cands.push(['relay', a, port()]); }
+  if (flags & F.SRFLX6) { const g = []; for (let j = 0; j < 16; j += 2) g.push(((b[o.i + j] << 8) | b[o.i + j + 1]).toString(16)); o.i += 16; cands.push(['srflx', g.join(':'), port()]); }
   const prio = { host: 2122260223, srflx: 1686052607, relay: 41885439 };
   const lines = cands.map(([typ, addr, p], k) =>
     `a=candidate:${k + 1} 1 udp ${prio[typ]} ${addr} ${p} typ ${typ}${typ === 'host' ? '' : ' raddr 0.0.0.0 rport 0'} generation 0`);
@@ -224,11 +232,27 @@ export async function createJoinCode(name) {
       const a = decodeCode(reply);
       if (a.kind !== 'reply') throw new Error('That is a JOIN code — you need the REPLY from the host.');
       await pc.setRemoteDescription({ type: 'answer', sdp: a.sdp });
-      return Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => rej(new Error(
-        'Could not open a direct connection. Make sure the host used YOUR latest join link. Across different networks STUN must be on (Controls → Network); some strict networks also need a TURN relay.')), 20000))]);
+      return Promise.race([link.opened, new Promise((_, rej) => {
+        const fail = () => rej(new Error(diagnose(pc.localDescription.sdp, a.sdp, pc)));
+        const t = setTimeout(fail, 20000);
+        pc.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState === 'failed') { clearTimeout(t); fail(); } });
+      })]);
     },
     cancel() { try { pc.close(); } catch { /* ignore */ } },
   };
+}
+
+// Human-readable reason for a failed connection, based on which addresses each side could offer.
+function diagnose(localSdp, remoteSdp, pc) {
+  const c = pickCandidates(localSdp), r = /typ (\w+)/g;
+  const remoteTypes = new Set(); let m; while ((m = r.exec(remoteSdp))) remoteTypes.add(m[1]);
+  const mine = [c.mdns || c.host4 ? 'local' : null, c.srflx ? 'public IPv4' : null, c.srflx6 ? 'IPv6' : null].filter(Boolean);
+  const s = netSettings();
+  let why = `Couldn't open a direct connection (ICE ${pc.iceConnectionState}). You offered: ${mine.join(', ') || 'no addresses'}; host offered: ${[...remoteTypes].join(', ') || 'none'}.`;
+  if (!s.stun) why += ' STUN is OFF — only same-Wi-Fi play can work. Turn it on in Controls → Network.';
+  else if (!c.srflx && !c.srflx6) why += ' Your network blocked STUN (no public address found) — try a different network or add a TURN relay.';
+  else why += ' Tips: make sure the host used your LATEST join link; on the same Wi-Fi check "client/AP isolation" is off; strict networks (school/office/hotspot) need a TURN relay (Controls → Network).';
+  return why;
 }
 
 /** Host: accept a JOIN code/link. Returns { name, code, link (reply link), conn: Promise<Link> } */

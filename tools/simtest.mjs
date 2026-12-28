@@ -11,16 +11,38 @@ for (const map of MAPS) {
     const nav = g.ensureNav();
     const tNav = performance.now() - t0;
     const t1 = performance.now();
-    let steps = 0, shots = 0, kills = 0, powers = 0, pickups = 0;
+    let steps = 0, shots = 0, kills = 0, powers = 0, pickups = 0; const kw = {}; let throws = 0, booms = 0;
     while (!g.over && steps < 60 * 60 * 12) {
       g.step(TICK); steps++;
-      for (const e of g.drainEvents()) { if (e.type === 'shot') shots++; if (e.type === 'kill') kills++; if (e.type === 'power') powers++; if (e.type === 'pickup') pickups++; }
+      for (const e of g.drainEvents()) { if (e.type === 'shot') shots++; if (e.type === 'kill') kills++; if (e.type === 'power') powers++; if (e.type === 'pickup') pickups++; if (e.type === 'kill') kw[e.w] = (kw[e.w] || 0) + 1; if (e.type === 'throw') throws++; if (e.type === 'boom') booms++; }
     }
     const simMs = performance.now() - t1;
     // check nobody ended inside geometry
     let stuckInside = 0;
     for (const p of g.players.values()) if (p.alive && g.world.collide(p.x, p.y + 0.05, p.z, 0.35, 1.7)) stuckInside++;
     console.log(`${map.id.padEnd(8)} teams=${teams} boxes=${map.boxes.length} nav=${nav.N} main=${nav.main.length} (${tNav.toFixed(0)}ms) | ` +
-      `gameTime=${(steps * TICK).toFixed(0)}s over=${g.over} winner=${g.winner} scores=${g.teamScores} shots=${shots} kills=${kills} powers=${powers} pickups=${pickups} insideGeom=${stuckInside} | sim ${(simMs / (steps * TICK) * 1000 / 1000).toFixed(2)}ms per game-second`);
+      `gameTime=${(steps * TICK).toFixed(0)}s over=${g.over} winner=${g.winner} scores=${g.teamScores} shots=${shots} kills=${kills} powers=${powers} pickups=${pickups} insideGeom=${stuckInside} grenades=${throws} booms=${booms} killsBy=${JSON.stringify(kw)} | sim ${(simMs / (steps * TICK) * 1000 / 1000).toFixed(2)}ms per game-second`);
   }
+}
+
+// ---- streak tech: force each reward and verify it works
+{
+  const { STREAK_REWARDS } = await import('../src/sim/constants.js');
+  const g = new Game({ mapId: 'foundry', teams: 2, killTarget: 999, botLevel: 'normal' });
+  g.fillBots(5);
+  for (let i = 0; i < 30; i++) g.step(TICK);
+  const hero = [...g.players.values()].find(p => p.team === 0);
+  const seen = {};
+  const grant = kind => g.grantPower(hero, STREAK_REWARDS.find(r => r.kind === kind));
+  grant('uav'); grant('drone'); grant('airstrike');
+  g.cameras.push({ id: 'ctest', owner: hero.id, team: 0, x: 0, y: 1, z: 0, yaw: 0, hp: 40 });
+  for (let i = 0; i < 60 * 8; i++) { g.step(TICK); for (const e of g.drainEvents()) { seen[e.type] = (seen[e.type] || 0) + 1; if (e.type === 'kill') seen['kill:' + e.w] = (seen['kill:' + e.w] || 0) + 1; if (e.type === 'shot' && e.src) seen['droneShots'] = (seen['droneShots'] || 0) + 1; } if (i === 30) seen.revealedByUav = g.revealedFor(0).size; if (i === 30) seen.ents = g.ents.map(e => e[0]).join(''); }
+  hero.alive = true;
+  grant('nuke');
+  const before = g.teamScores[0];
+  for (let i = 0; i < 60 * 11; i++) { g.step(TICK); for (const e of g.drainEvents()) seen[e.type] = (seen[e.type] || 0) + 1; }
+  const enemiesAlive = [...g.players.values()].filter(p => p.team === 1 && p.alive).length;
+  const ok = seen.revealedByUav > 0 && seen.jet === 1 && seen.boom >= 7 && seen.droneShots > 0 && seen.nukeboom === 1 && g.over && g.winner === 0 && enemiesAlive === 0;
+  console.log(`tech test: uavRevealed=${seen.revealedByUav} ents=${seen.ents} jet=${seen.jet} booms=${seen.boom} droneShots=${seen.droneShots} airstrikeKills=${seen['kill:airstrike'] || 0} nukeKills=${g.teamScores[0] - before} over=${g.over} winner=${g.winner} => ${ok ? 'PASS' : 'FAIL'}`);
+  if (!ok) process.exit(1);
 }

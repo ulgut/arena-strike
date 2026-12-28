@@ -34,11 +34,14 @@ export const BOT_LEVELS = {
 
 // Kill-streak rewards (streak = kills since last death).
 export const STREAK_REWARDS = [
-  { streak: 3,  kind: 'speed',  label: 'SPEED BOOST',  dur: 15 },
-  { streak: 5,  kind: 'damage', label: 'DAMAGE x1.5',  dur: 15 },
-  { streak: 7,  kind: 'shield', label: 'OVERSHIELD',   amount: 100 },
-  { streak: 10, kind: 'rapid',  label: 'RAPID FIRE',   dur: 15 },
-  { streak: 15, kind: 'juggernaut', label: 'JUGGERNAUT', dur: 20, amount: 150 },
+  { streak: 3,  kind: 'uav',       label: 'RECON DRONE ONLINE' },
+  { streak: 4,  kind: 'speed',     label: 'SPEED BOOST',  dur: 15 },
+  { streak: 5,  kind: 'drone',     label: 'ATTACK DRONE DEPLOYED' },
+  { streak: 6,  kind: 'shield',    label: 'OVERSHIELD',   amount: 100 },
+  { streak: 7,  kind: 'damage',    label: 'DAMAGE x1.5',  dur: 15 },
+  { streak: 8,  kind: 'airstrike', label: 'FIGHTER JET AIRSTRIKE INBOUND' },
+  { streak: 10, kind: 'rapid',     label: 'RAPID FIRE',   dur: 15 },
+  { streak: 12, kind: 'nuke',      label: '☢ TACTICAL NUKE INCOMING' },
 ];
 
 export const BOT_NAMES = [

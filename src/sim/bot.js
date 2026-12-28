@@ -2,6 +2,7 @@
 // retreating to cover when hurt, health/weapon seeking, and A* navigation across floors.
 import { EYE_H, BOT_LEVELS } from './constants.js';
 import { WEAPONS } from './weapons.js';
+import { throwDir } from './gadgets.js';
 
 const PREF_DIST = { shotgun: 6, smg: 12, pistol: 16, rifle: 22, sniper: 45 };
 
@@ -193,6 +194,14 @@ class BotBrain {
       if (now - this.seenSince > lvl.reaction && onTarget && dist < def.range * 0.9) {
         input.fire = def.auto ? true : !p.fireHeld;
         if (w.id === 'sniper' && dist > 12) { input.zoom = true; input.crouch = true; }
+      }
+      // frag grenades: lob at targets in mid range (more often if they're camping behind cover)
+      if (p.gren > 0 && dist > 9 && dist < 30 && now > (this.grenT || 0) && now - this.seenSince > lvl.reaction) {
+        this.grenT = now + 3 + Math.random() * 5;
+        if (Math.random() < 0.35 + lvl.jumpRate * 0.3) {
+          const d = throwDir([ex, ey, ez], tgt.x, tgt.y + 0.2, tgt.z);
+          if (d) { input.gren = true; input.throwDir = d; }
+        }
       }
       // switch to pistol if primary empty and enemy close
       if (w.mag === 0 && p.cur === 0 && dist < 15 && p.weapons[1]) input.swap = !p.swapHeld;

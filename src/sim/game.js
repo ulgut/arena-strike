@@ -9,6 +9,7 @@ import { movePlayer } from './movement.js';
 import { NavGraph } from './nav.js';
 import { MAP_BY_ID } from './maps.js';
 import { botUpdate } from './bot.js';
+import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables } from './gadgets.js';
 
 const navCache = new Map();
 export function getNav(mapId, world) {
@@ -48,10 +49,13 @@ export class Game {
     this.nav = null;
     this.nextId = 1;
     this.usedNames = new Set();
+    initGadgets(this);
   }
 
   // fraction of a tick elapsed since the last step (for render interpolation)
   get alpha() { return this.acc / TICK; }
+  get ents() { return entities(this); }
+  revealedFor(team) { return this.revealed[team]; }
 
   ensureNav() { if (!this.nav) this.nav = getNav(this.mapId, this.world); return this.nav; }
 
@@ -127,12 +131,16 @@ export class Game {
           if (p.aimAssist) aim = this.assistAim(p, aim);
           const res = weaponTick(p, now, inp, aim);
           if (res) this.fireShot(p, this.eye(p), res.pellets, res.weapon, 0);
+          // gadget taps are latched until a tick consumes them
+          if (inp.gren) { useGadget(this, p, 'gren', inp.throwDir || aim); inp.gren = false; }
+          if (inp.cam) { useGadget(this, p, 'cam', forwardFrom(p.yaw, p.pitch)); inp.cam = false; }
         }
       }
       // regen
       if (p.hp < p.maxHp && now - p.lastHurt > REGEN_DELAY) p.hp = Math.min(p.maxHp, p.hp + REGEN_RATE * dt);
       if (!this.over) this.checkPickups(p);
     }
+    stepGadgets(this, dt);
     for (const pk of this.pickups) if (!pk.active && now >= pk.respawnAt) { pk.active = true; this.events.push({ type: 'pkup', i: pk.i, active: true }); }
     // position history for lag compensation
     for (const p of this.players.values()) {
@@ -181,11 +189,11 @@ export class Game {
   /**
    * Resolve a (possibly multi-pellet) shot. rewind: seconds to rewind targets (lag compensation).
    */
-  fireShot(p, origin, pellets, weaponId, rewind) {
+  fireShot(p, origin, pellets, weaponId, rewind, src) {
     const def = WEAPONS[weaponId];
     if (!def) return;
-    p.protectUntil = 0;
-    p.firedAt = this.time;
+    if (!src) { p.protectUntil = 0; p.firedAt = this.time; }
+    const shoot = shootables(this).filter(s => s.team !== p.team);
     const [ox, oy, oz] = origin;
     const tRewind = this.time - Math.min(Math.max(rewind, 0), 0.35);
     const targets = [];
@@ -204,8 +212,15 @@ export class Game {
         const t = rayAABB(ox, oy, oz, d[0], d[1], d[2], pos[0] - r, pos[1], pos[2] - r, pos[0] + r, pos[1] + h, pos[2] + r);
         if (t >= 0 && t < best) { best = t; hitQ = q; head = (oy + d[1] * t) > pos[1] + h - 0.38; }
       }
+      let hitE = null;
+      for (const s of shoot) {
+        const e = s.e;
+        const t = rayAABB(ox, oy, oz, d[0], d[1], d[2], e.x - s.r, e.y + s.h0, e.z - s.r, e.x + s.r, e.y + s.h1, e.z + s.r);
+        if (t >= 0 && t < best) { best = t; hitE = e; hitQ = null; }
+      }
+      if (hitE) hitE.hp -= def.dmg * damageFalloff(def, best);
       const end = [ox + d[0] * best, oy + d[1] * best, oz + d[2] * best];
-      ends.push([+end[0].toFixed(2), +end[1].toFixed(2), +end[2].toFixed(2), hitQ ? (hitQ.team === p.team ? 0 : 2) : (wr.hit ? 1 : 0)]);
+      ends.push([+end[0].toFixed(2), +end[1].toFixed(2), +end[2].toFixed(2), hitQ ? (hitQ.team === p.team ? 0 : 2) : (hitE || wr.hit ? 1 : 0)]);
       if (hitQ && hitQ.team !== p.team) {
         let dmg = def.dmg * damageFalloff(def, best) * (head ? def.head : 1);
         const e = dmgMap.get(hitQ) || { dmg: 0, head: false };
@@ -213,7 +228,7 @@ export class Game {
         dmgMap.set(hitQ, e);
       }
     }
-    this.events.push({ type: 'shot', s: p.id, w: weaponId, o: [+ox.toFixed(2), +oy.toFixed(2), +oz.toFixed(2)], e: ends });
+    this.events.push({ type: 'shot', s: p.id, w: weaponId, o: [+ox.toFixed(2), +oy.toFixed(2), +oz.toFixed(2)], e: ends, src });
     for (const [q, e] of dmgMap) this.damage(q, p, e.dmg, weaponId, e.head);
   }
 
@@ -249,7 +264,7 @@ export class Game {
       killer.streak++;
       killer.bestStreak = Math.max(killer.bestStreak, killer.streak);
       this.teamScores[killer.team]++;
-      for (const r of STREAK_REWARDS) if (r.streak === killer.streak) this.grantPower(killer, r);
+      if (!this.nuking) for (const r of STREAK_REWARDS) if (r.streak === killer.streak) this.grantPower(killer, r);
       if (this.teamScores[killer.team] >= this.killTarget && !this.over) {
         this.over = true;
         this.winner = killer.team;
@@ -264,10 +279,7 @@ export class Game {
     else if (r.kind === 'damage') p.power.damage = t + r.dur;
     else if (r.kind === 'rapid') p.power.rapid = t + r.dur;
     else if (r.kind === 'shield') p.shield = Math.min(200, p.shield + r.amount);
-    else if (r.kind === 'juggernaut') {
-      p.power.speed = p.power.damage = p.power.rapid = t + r.dur;
-      p.shield = Math.min(250, p.shield + r.amount);
-    }
+    else streakReward(this, p, r.kind);
     this.events.push({ type: 'power', id: p.id, kind: r.kind, label: r.label, streak: r.streak });
   }
 
@@ -297,6 +309,7 @@ export class Game {
       cur: 0, swapUntil: 0, lastHurt: -99, hist: [], crouch: false, sq: (p.sq || 0) + 1,
     });
     p.weapons = p.isBot ? botLoadout() : defaultLoadout();
+    resetPlayerGadgets(p);
     if (p.bot) p.bot.reset();
     this.events.push({ type: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, sq: p.sq, pu: p.protectUntil });
   }
@@ -359,6 +372,13 @@ export class Game {
     const eye = this.eye(p);
     if (!o || Math.hypot(o[0] - eye[0], o[1] - eye[1], o[2] - eye[2]) > 3) o = eye;
     this.fireShot(p, o, pellets, msg.w, (p.rtt || 0) / 2 + 0.1);
+  }
+
+  remoteGadget(id, m) {
+    const p = this.players.get(id);
+    if (!p || !Array.isArray(m.d)) return;
+    const l = Math.hypot(m.d[0], m.d[1], m.d[2]) || 1;
+    useGadget(this, p, m.k === 'cam' ? 'cam' : 'gren', [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
   }
 
   drainEvents() { const e = this.events; this.events = []; return e; }
