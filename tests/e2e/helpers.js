@@ -5,16 +5,16 @@ import { expect } from '@playwright/test';
 export const GPU = process.env.GPU || (process.env.CI ? 'webgl' : 'webgpu');
 export const RENDER_Q = process.env.CI ? '&renderEvery=10' : '';
 
-export async function boot(page, { map = 'foundry', teams = 2, teamSize = 2, diff = 'easy', target = 25, ins = 'heli', name = 'Tester', quality = 'low', aim = 'hold' } = {}) {
+export async function boot(page, { map = 'foundry', teams = 2, teamSize = 2, diff = 'easy', target = 50, time = 10, ins = 'heli', name = 'Tester', quality = 'low', aim = 'hold' } = {}) {
   await page.addInitScript((o) => {
     if (sessionStorage.getItem('booted')) return;   // only seed settings on the first load
     sessionStorage.setItem('booted', '1');
-    localStorage.setItem('fpsg1.cfg', JSON.stringify({ mode: 'solo', mapId: o.map, teams: o.teams, teamSize: o.teamSize, diff: o.diff, target: o.target, soloteam: 0 }));
+    localStorage.setItem('fpsg1.cfg', JSON.stringify({ mode: 'solo', mapId: o.map, teams: o.teams, teamSize: o.teamSize, diff: o.diff, target: o.target, time: o.time, soloteam: 0 }));
     localStorage.setItem('fpsg1.ins', o.ins);
     localStorage.setItem('fpsg1.name1', o.name);
     if (o.quality) localStorage.setItem('fpsg1.quality', o.quality); else localStorage.removeItem('fpsg1.quality');
     localStorage.setItem('fpsg1.aim', o.aim);
-  }, { map, teams, teamSize, diff, target, ins, name, quality, aim });
+  }, { map, teams, teamSize, diff, target, time, ins, name, quality, aim });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(`/?gpu=${GPU}${RENDER_Q}`);
