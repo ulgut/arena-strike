@@ -225,6 +225,30 @@ export class Renderer {
       }
       this.fires.push({ fx, flames, smoke, x: d.x, z: d.z, big: d.kind !== 'fire' });
     }
+    // insertion stunts: wrecked cars in each tank lane (get flattened), a jump ramp in each boat canal
+    this.crushables = [];
+    const wreckMat = new THREE.MeshStandardMaterial({ color: 0x5b3a2a, roughness: 0.9 }), glassMat = new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.3 });
+    for (const t of map.tunnels || []) for (const d of [16, 26]) {
+      const car = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 4), wreckMat); body.position.y = 0.6; car.add(body);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 2), glassMat); cab.position.set(0, 1.3, 0.2); car.add(cab);
+      for (const m of [body, cab]) { m.castShadow = true; m.receiveShadow = true; }
+      const x = t.mouth[0] + t.dir[0] * d, z = t.mouth[1] + t.dir[1] * d;
+      car.position.set(x, map.floorY >= 0 ? 0 : 0, z); car.rotation.y = Math.random() * 3;
+      scene.add(car); this.crushables.push({ obj: car, x, z, crushedAt: -1 });
+    }
+    this.ramps = [];
+    for (const w of map.water || []) if (w.entry) for (const r of w.routes) {
+      const [a, b] = r, len = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / len, dz = (b[1] - a[1]) / len;
+      // first point inside the arena along the route, then 10 m further in (where the boat path jumps)
+      const half = map.size / 2;
+      let s = 0; while (s < len && (Math.abs(a[0] + dx * s) > half || Math.abs(a[1] + dz * s) > half)) s += 0.5;
+      const rx = a[0] + dx * (s + 7), rz = a[1] + dz * (s + 7);
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 5), new THREE.MeshStandardMaterial({ color: 0x7a6040, roughness: 0.85 }));
+      ramp.position.set(rx, w.y + 0.45, rz); ramp.rotation.set(0, Math.atan2(dx, dz), 0); ramp.rotateX(-0.28);
+      ramp.castShadow = true; scene.add(ramp); this.ramps.push(ramp);
+    }
+    this.waterY = (map.water && map.water[0]) ? map.water[0].y : null;
     // pickups
     this.pickupMeshes = [];
 
@@ -776,6 +800,36 @@ export class Renderer {
         u.rotor.rotation.y += dt * 28; u.tail.rotation.x += dt * 40; o.rotation.x = Math.max(0, Math.min(0.3, (y - (m.baseY ??= y)) * 0.05)); o.rotation.z = Math.sin(t * 0.9) * 0.04; }
     }
     for (const [id, m] of this.entMeshes) if (!seen.has(id)) { this.scene.remove(m.obj); this.entMeshes.delete(id); }
+    // stunts: tanks flatten the wrecked cars, jeeps race out under fire, boats splash down after the ramp jump
+    for (const m of this.entMeshes.values()) {
+      const o = m.obj;
+      const spd = m.px == null ? 0 : Math.hypot(o.position.x - m.px, o.position.z - m.pz) / Math.max(dt, 1e-3);
+      if (m.kind === 'T') for (const c of this.crushables) {
+        if (c.crushedAt < 0 && Math.hypot(c.x - o.position.x, c.z - o.position.z) < 3) {
+          c.crushedAt = t; c.obj.scale.y = 0.22; c.obj.rotation.z = (Math.random() - 0.5) * 0.3;
+          this.dust(c.x, 0.2, c.z); this.dust(c.x + 1, 0.2, c.z - 1);
+          sfx('boom', { w: 'crush', ...this.audioAt(c.x, c.z, state) }); this.shake = Math.max(this.shake, 0.5);
+        }
+      }
+      if (m.kind === 'J' && spd > 10 && this.crushables.some(c => Math.hypot(c.x - o.position.x, c.z - o.position.z) < 30)) {
+        m.fireT = (m.fireT || 0) - dt;
+        if (m.fireT <= 0) {
+          m.fireT = 0.07 + Math.random() * 0.08;
+          const a = Math.random() * Math.PI * 2, miss = 1.5 + Math.random() * 2.5;
+          const tx = o.position.x + Math.cos(a) * miss, tz = o.position.z + Math.sin(a) * miss, ty = o.position.y + Math.random() * 1.5;
+          const fx = -Math.sin(o.rotation.y), fz = -Math.cos(o.rotation.y);
+          this.tracer(tx + fx * 45 + (Math.random() - 0.5) * 10, ty + 3 + Math.random() * 3, tz + fz * 45 + (Math.random() - 0.5) * 10, tx, ty, tz, 'rifle');
+          this.spark(tx, Math.max(0.1, ty - 1.2), tz, this.sparkTex, 0.35, 0.2);
+          if (Math.random() < 0.15) sfx('shot', { w: 'rifle', ...this.audioAt(tx + fx * 45, tz + fz * 45, state) });
+        }
+      }
+      if (m.kind === 'B' && this.waterY != null) {
+        if (o.position.y > this.waterY + 1.2) m.air = true;
+        else if (m.air && o.position.y < this.waterY + 0.3) { m.air = false; for (let i = 0; i < 10; i++) this.spark(o.position.x + (Math.random() - 0.5) * 3, this.waterY + Math.random() * 1.5, o.position.z + (Math.random() - 0.5) * 3, this.smokeTex, 1.2, 0.8); sfx('land', this.audioAt(o.position.x, o.position.z, state)); }
+      }
+      m.px = o.position.x; m.pz = o.position.z;
+    }
+    for (const c of this.crushables || []) if (c.crushedAt >= 0 && t - c.crushedAt > 30) { c.crushedAt = -1; c.obj.scale.y = 1; c.obj.rotation.z = 0; }
   }
 
   // World point under the crosshair of view i (used so vehicle guns hit what the third-person camera aims at).

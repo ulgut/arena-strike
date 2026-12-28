@@ -246,3 +246,4 @@ body.touchmode .wheel { pointer-events: auto; }
 #hud.vic .vhud > *:not(.dropbar) { opacity: 0; }
 #hud.vic .vhud::before, #hud.vic .vhud::after { height: 11%; }
 .toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); background: #c0392b; color: #fff; font-weight: 800; padding: 12px 22px; border-radius: 10px; z-index: 50; box-shadow: 0 6px 24px #000a; letter-spacing: 1px; }
+.vic-skip { position: fixed; right: 24px; bottom: 24px; z-index: 31; background: #000a; color: #fff; border: 1px solid #ffffff55; }

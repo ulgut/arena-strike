@@ -47,14 +47,23 @@ function densify(pts, yAt) {
   return out;
 }
 
-function groundRoute(g, zone) {
+function groundRoute(g, zone, kind) {
   const t = g.map.tunnels && g.map.tunnels[zone];
   if (!t) return null;
   const half = g.world.half;
   const yAt = (x, z) => (Math.abs(x) >= half - 0.5 || Math.abs(z) >= half - 0.5) ? 0 : g.world.groundBelow(x, 3, z, 1);
   const path = densify([t.start, t.mouth, t.inside], yAt);
-  const mouth = path.findIndex(p => Math.abs(p[0]) < half && Math.abs(p[2]) < half);
-  return { path, mouth: Math.max(0, mouth), key: 'tunnel' + zone };
+  const mouth = Math.max(0, path.findIndex(p => Math.abs(p[0]) < half && Math.abs(p[2]) < half));
+  if (kind === 'jeep') {
+    // stunt: weave left/right through incoming fire once out of the tunnel (fades out before you take the wheel)
+    const [dx, dz] = t.dir, n = path.length - 1 - mouth;
+    for (let i = mouth + 2; i < path.length - 2; i++) {
+      const u = (i - mouth) / n, off = Math.sin(u * Math.PI * 4) * 2.2 * Math.sin(u * Math.PI);
+      const x = path[i][0] - dz * off, z = path[i][2] + dx * off;
+      if (!g.world.collide(x, path[i][1] + 0.3, z, 1.2, 1.4)) { path[i][0] = x; path[i][2] = z; }
+    }
+  }
+  return { path, mouth, key: 'tunnel' + zone };
 }
 
 function boatRoute(g, zone) {
@@ -69,8 +78,14 @@ function boatRoute(g, zone) {
   });
   const half = g.world.half;
   const path = densify(best.r, () => best.y - 0.15);
-  const mouth = path.findIndex(p => Math.abs(p[0]) < half && Math.abs(p[2]) < half);
-  return { path, mouth: Math.max(0, mouth), key: best.key };
+  const mouth = Math.max(0, path.findIndex(p => Math.abs(p[0]) < half && Math.abs(p[2]) < half));
+  // stunt: hit the ramp just inside the canal mouth and jump (arc over ~14 m), splash down
+  let d = 0;
+  for (let i = mouth + 1; i < path.length; i++) {
+    d += Math.hypot(path[i][0] - path[i - 1][0], path[i][2] - path[i - 1][2]);
+    if (d > 10 && d < 24) path[i][1] += Math.sin(Math.PI * (d - 10) / 14) * 4.5;
+  }
+  return { path, mouth, key: best.key };
 }
 
 export function measure(path) {
@@ -142,7 +157,7 @@ export function driveStep(world, map, v, inp, dt, others = []) {
 export function startRide(g, p, kind, zone) {
   const spec = SPEC[kind];
   if (!spec) return false;
-  const route = kind === 'boat' ? boatRoute(g, zone) : groundRoute(g, zone);
+  const route = kind === 'boat' ? boatRoute(g, zone) : groundRoute(g, zone, kind);
   if (!route) return false;
   const { path, mouth, key } = route;
   const cum = measure(path);

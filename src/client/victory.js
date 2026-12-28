@@ -1,7 +1,8 @@
 // Victory extraction cinematic (winning team only; losers go straight to the leaderboard):
 //   fade to black -> look around a battlefield of fallen enemies -> the extraction heli lands next to you,
 //   then four more -> board the main heli (teammates take the others) -> lift off -> watch the squad fly
-//   off into the sunset -> leaderboard. Space / click skips.
+//   off into the sunset -> leaderboard. The Skip button (or Enter) skips — never clicks/Space, which you're
+//   still mashing when the match ends.
 import * as THREE from 'three';
 import { makeHeli } from './models.js';
 
@@ -56,8 +57,11 @@ export class Victory {
     this.teammates = [...state.players.values()].filter(p => p.team === myTeam && p.id !== myId).map(p => p.id);
     sfx('win');
     this.setBanner('<div class="vic-title">VICTORY</div><div class="vic-sub">Extraction inbound · look around</div>');
-    this.skip = e => { if (e.type === 'mousedown' || e.code === 'Space') this.finish(); };
-    setTimeout(() => { addEventListener('keydown', this.skip); addEventListener('mousedown', this.skip); }, 800);
+    this.skip = e => { if (e.code === 'Enter' || e.code === 'NumpadEnter') this.finish(); };
+    this.skipBtn = document.createElement('button');
+    this.skipBtn.className = 'vic-skip'; this.skipBtn.textContent = 'Skip ▶';
+    this.skipBtn.onclick = () => this.finish();
+    setTimeout(() => { if (this.done) return; addEventListener('keydown', this.skip); document.body.appendChild(this.skipBtn); }, 2000);
   }
 
   // returns true while the cinematic is running
@@ -123,7 +127,7 @@ export class Victory {
   finish() {
     if (this.done) return;
     this.done = true;
-    removeEventListener('keydown', this.skip); removeEventListener('mousedown', this.skip);
+    removeEventListener('keydown', this.skip); this.skipBtn.remove();
     for (const h of this.helis) this.r.scene && this.r.scene.remove(h.m);
     Object.assign(this.r, { cine: null, cineBars: false, forceDead: null, keepCorpses: false, hideIds: null });
     this.fade.style.opacity = 0;
