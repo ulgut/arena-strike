@@ -103,11 +103,13 @@ export class Renderer {
 
     // static geometry, merged per material
     const groups = new Map();
-    for (const b of map.boxes) {
+    map.boxes.forEach((b, i) => {
       const key = b.mat;
       if (!groups.has(key)) groups.set(key, { pos: [], nor: [], uv: [], col: [], idx: [] });
-      addBox(groups.get(key), b, MAT_DEFAULTS[b.mat] || MAT_DEFAULTS.concrete);
-    }
+      // Anti z-fighting: inflate every box by a few mm, different per box, so faces that share a plane
+      // (wall + roof slab, stairs + ground, parapets) never have identical depth and can't flicker.
+      addBox(groups.get(key), b, MAT_DEFAULTS[b.mat] || MAT_DEFAULTS.concrete, b.ground ? 0 : 0.004 + 0.004 * (i % 4));
+    });
     const neonBoxes = [];
     for (const [key, g] of groups) {
       const d = MAT_DEFAULTS[key] || MAT_DEFAULTS.concrete;
@@ -213,7 +215,7 @@ export class Renderer {
   // ------------------------------------------------------------ views
   setViews(pids) {
     this.views = pids.map((pid, i) => {
-      const cam = new THREE.PerspectiveCamera(75, 1, 0.05, 1200);
+      const cam = new THREE.PerspectiveCamera(75, 1, 0.08, 1200);
       cam.rotation.order = 'YXZ';
       cam.layers.enable(0);
       for (let j = 0; j < 4; j++) if (j !== i) cam.layers.enable(1 + j);
@@ -690,8 +692,9 @@ function skyTexture(th) {
   return t;
 }
 
-function addBox(g, b, d) {
-  tmpColor.set(b.tint ?? d.tint);
+function addBox(g, b0, d, e = 0) {
+  const b = e ? { minX: b0.minX - e, maxX: b0.maxX + e, minY: b0.minY - (b0.minY <= -3.9 ? 0 : e), maxY: b0.maxY + e, minZ: b0.minZ - e, maxZ: b0.maxZ + e, ground: b0.ground } : b0;
+  tmpColor.set(b0.tint ?? d.tint);
   const cr = tmpColor.r, cg = tmpColor.g, cb = tmpColor.b;
   const local = d.scale === 0;
   for (const f of FACES) {
