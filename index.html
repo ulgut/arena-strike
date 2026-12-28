@@ -72,27 +72,27 @@
     <section id="scr-online" class="panel hidden">
       <h2>Online — one player per computer</h2>
       <p class="sub">Direct peer-to-peer WebRTC, no servers. The host's computer runs the match + bots and relays to everyone.
-        Works on the same Wi-Fi or across town. You connect by swapping two short links (iMessage, AirDrop, Discord…). Clicking a link does the rest.</p>
+        Works on the same Wi-Fi or across town. The host sends an invite link, the friend sends back a reply link (iMessage, AirDrop, Discord…). Clicking a link does the rest.</p>
       <div class="grid2">
         <div class="card-box">
           <h3>Host a game</h3>
-          <p class="fine">Open a lobby. Friends send you a join link — click it, and send back the reply link.</p>
+          <p class="fine">Open a lobby, create an invite link for each friend, and click the reply link they send back.</p>
           <button id="btn-host" class="primary">Host a game</button>
         </div>
         <div class="card-box">
           <h3>Join a game</h3>
-          <button id="btn-make-join" class="primary">1. Create my join link</button>
-          <input id="join-code-out" readonly placeholder="your join link appears here">
-          <div class="row tight"><button id="share-join" class="primary">Share link</button><button id="copy-join">Copy</button></div>
+          <p class="fine">Open the <b>invite link</b> your host sent you — or paste it here:</p>
+          <div class="row tight"><input id="join-invite-in" placeholder="invite link or code"><button id="btn-join" class="primary">Join</button></div>
           <div id="join-step2" class="hidden">
-            <p class="fine"><b>2.</b> When the host sends back a reply link, <b>just click it</b>. (Or paste it:)</p>
-            <div class="row tight"><input id="join-reply-in" placeholder="reply link or code"><button id="btn-join" class="primary">Connect</button></div>
+            <p class="fine">Send this <b>reply link</b> back to the host (keep this tab open):</p>
+            <input id="join-code-out" readonly>
+            <div class="row tight"><button id="share-join" class="primary">Share reply</button><button id="copy-join">Copy</button></div>
           </div>
         </div>
       </div>
       <p id="online-status" class="status"></p>
       <div class="lanbox"><label>🏠 Same Wi-Fi? Your computer's local IP <small>(optional — only one player needs it)</small></label>
-        <div class="row tight"><input class="lanip" placeholder="e.g. 192.168.1.161" inputmode="decimal"><span class="lanip-ok fine"></span></div>
+        <div class="row tight"><input class="lanip" placeholder="your local IP address" inputmode="decimal"><span class="lanip-ok fine"></span></div>
         <p class="fine">Mac: System Settings → Wi-Fi → Details → IP address. Windows: Settings → Network → Wi-Fi → properties. Then make a NEW join/reply link.</p></div>
       <details class="manual netlog"><summary>🔧 Connection debug log</summary><button class="netlog-copy">Copy debug log</button><pre></pre></details>
       <p class="fine">Playing across different networks needs STUN on (default, Controls → Network).</p>
@@ -106,7 +106,7 @@
       <div id="lobby-teams" class="lobby-teams"></div>
       <p id="lobby-status" class="status"></p>
       <div class="lanbox"><label>🏠 Same Wi-Fi? Your computer's local IP <small>(optional — only one player needs it)</small></label>
-        <div class="row tight"><input class="lanip" placeholder="e.g. 192.168.1.161" inputmode="decimal"><span class="lanip-ok fine"></span></div>
+        <div class="row tight"><input class="lanip" placeholder="your local IP address" inputmode="decimal"><span class="lanip-ok fine"></span></div>
         <p class="fine">Mac: System Settings → Wi-Fi → Details → IP address. Windows: Settings → Network → Wi-Fi → properties. Then make a NEW join/reply link.</p></div>
       <details class="manual netlog"><summary>🔧 Connection debug log</summary><button class="netlog-copy">Copy debug log</button><pre></pre></details>
       <details id="lobby-invite-box" class="manual" open>

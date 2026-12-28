@@ -69,7 +69,15 @@ for (const map of MAPS) {
   const g = new Game({ mapId: 'foundry', teams: 2, killTarget: 999 });
   const hero = g.addPlayer({ name: 'hero', team: 0 }), foe = g.addPlayer({ name: 'foe', team: 1, ctrl: 'remote' });
   for (let i = 0; i < 20; i++) g.step(TICK);
-  for (const [p, x] of [[hero, 0], [foe, 10]]) Object.assign(p, { x, y: 0, z: 22, vx: 0, vy: 0, vz: 0, alive: true, drop: false, onGround: true, protectUntil: 0, hp: 100 });
+  // find two open spots 10 m apart with a clear line of sight (map-scale independent)
+  let spot = null;
+  for (let i = 0; i < 2000 && !spot; i++) {
+    const x = (Math.random() - 0.5) * g.world.half * 1.6, z = (Math.random() - 0.5) * g.world.half * 1.6;
+    const y = g.world.groundBelow(x, 50, z), y2 = g.world.groundBelow(x + 10, 50, z);
+    if (Math.abs(y - y2) > 0.1 || g.world.collide(x, y + 0.05, z) || g.world.collide(x + 10, y2 + 0.05, z) || !g.world.los(x, y + 6, z, x + 10, y2 + 1.2, z)) continue;
+    spot = [x, y, z];
+  }
+  for (const [p, dx] of [[hero, 0], [foe, 10]]) Object.assign(p, { x: spot[0] + dx, y: spot[1], z: spot[2], vx: 0, vy: 0, vz: 0, alive: true, drop: null, onGround: true, protectUntil: 0, hp: 100 });
   hero.ctrl = 'remote';
   streakReward(g, hero, 'drone');
   let droneShots = 0;

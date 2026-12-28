@@ -17,9 +17,9 @@ export const INSERTIONS = [
 ];
 
 export const SPEC = {
-  jeep: { speed: 15, seat: 1.15, armor: 0.8, width: 1.4, radius: 1.5, gun: 'vmg', autoRate: 0.22, range: 55, maxV: 22, accel: 12, turn: 1.9, rev: 7, hp: 300 },
-  tank: { speed: 7, seat: 2.3, armor: 0.4, width: 1.9, radius: 2.1, gun: 'cannon', autoRate: 5, range: 75, maxV: 10, accel: 5, turn: 1.1, rev: 4, hp: 900, pivot: true },
-  boat: { speed: 11, seat: 0.75, armor: 0.8, width: 1.2, radius: 1.4, gun: 'vmg', autoRate: 0.25, range: 55, maxV: 18, accel: 9, turn: 1.6, rev: 5, hp: 260 },
+  jeep: { speed: 26, seat: 1.15, armor: 0.8, width: 1.4, radius: 1.5, gun: 'vmg', autoRate: 0.22, range: 55, maxV: 22, accel: 12, turn: 1.9, rev: 7, hp: 300 },
+  tank: { speed: 13, seat: 2.3, armor: 0.4, width: 1.9, radius: 2.1, gun: 'cannon', autoRate: 5, range: 75, maxV: 10, accel: 5, turn: 1.1, rev: 4, hp: 900, pivot: true },
+  boat: { speed: 20, seat: 0.75, armor: 0.8, width: 1.2, radius: 1.4, gun: 'vmg', autoRate: 0.25, range: 55, maxV: 18, accel: 9, turn: 1.6, rev: 5, hp: 260 },
 };
 
 WEAPONS.vmg = { id: 'vmg', name: 'Mounted MG', dmg: 8, head: 1.5, rate: 0.1, auto: true, mag: 999, reload: 0, spread: 0.03, pellets: 1, near: 25, far: 60, minF: 0.6, recoil: 0.004, range: 80, hidden: true };

@@ -440,7 +440,7 @@ function addDecor(m) {
 
 // Maps are authored at 1x and scaled up horizontally (heights unchanged, so stairs/jumps/cover still work).
 // Bigger arenas give room for vehicles and helicopter drops.
-export const MAP_SCALE = 1.5;
+export const MAP_SCALE = 2;
 function scaleMap(m, k = MAP_SCALE) {
   const sx = v => +(v * k).toFixed(3);
   m.size = m.size * k;

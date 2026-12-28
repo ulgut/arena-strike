@@ -189,7 +189,7 @@ function pickCandidates(sdp) {
 // Same-Wi-Fi helper: browsers hide the LAN IP behind a random .local name but the PORT is real. If the player
 // tells us their LAN IP, we pair it with that port: the other side can then reach this machine directly,
 // without .local (mDNS) lookups or router hairpinning. Only one of the two players needs to set it.
-export const lanIp = () => { const v = (localStorage.getItem('fpsg1.lanip') || '').trim(); return /^(10|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(\.\d{1,3})?$/.test(v) && v.split('.').length === 4 ? v : ''; };
+export const lanIp = () => { const v = (localStorage.getItem('fpsg1.lanip') || '').trim(); const parts = v.split('.'); return parts.length === 4 && parts.every(x => /^\d{1,3}$/.test(x) && +x <= 255) ? v : ''; };
 export const setLanIp = v => localStorage.setItem('fpsg1.lanip', (v || '').trim());
 
 function encodeDesc(sdp, isReply, derived, refFp) {
@@ -283,47 +283,63 @@ export function codeLink(kind, code) {
 }
 
 // ---------------------------------------------------------------- manual signaling API
-// Joiner side: recent join codes stay alive (making a new link no longer kills the old one), and a reply is
-// applied to the join code it answers. This fixes "host used an older link" failures.
-const pendingJoins = new Map();   // fpRef -> { pc, link, code }
+// ---------------------------------------------------------------- invite / reply flow (same as Lazer)
+// The HOST creates an INVITE (WebRTC offer) per friend. The FRIEND opens it and creates a REPLY (answer); the
+// friend's browser starts connectivity checks immediately, OUTBOUND to the host, so the connection comes up while
+// the reply link is still being passed back — and it works even if the friend's firewall drops incoming traffic.
+// The host applies the reply (matched to its invite) whenever it arrives, and DTLS completes.
+const pendingInvites = new Map();   // ref -> { pc, link, code }
 
-/** Joiner step 1: create a JOIN code. Returns { code, link, finish(replyCodeOrLink) -> Promise<Link>, cancel() } */
-export async function createJoinCode(name) {
-  nlog('=== JOINER: creating join code');
+/** Host: create an invite. Returns { code, link (URL), ref } */
+export async function createInvite() {
+  nlog('=== HOST: creating an invite');
   const pc = new RTCPeerConnection(rtcConfig());
-  instrument(pc, 'joiner');
+  instrument(pc, 'host');
   const link = new Link(pc);
   const derived = await setLocalShort(pc, await pc.createOffer());
-  nlog('joiner: derived ICE credentials accepted by this browser:', String(derived));
+  nlog('host: derived ICE credentials accepted by this browser:', String(derived));
   await waitIce(pc);
   const code = b64u(encodeDesc(pc.localDescription.sdp, false, derived));
   const ref = fpOf(pc.localDescription.sdp).slice(0, 2).map(x => x.toString(16).padStart(2, '0')).join('');
-  pendingJoins.set(ref, { pc, link, code });
-  while (pendingJoins.size > 4) { const [k, v] = pendingJoins.entries().next().value; try { v.pc.close(); } catch { /* ignore */ } pendingJoins.delete(k); }
-  nlog(`joiner: join code #${ref}`, code.length + ' chars', `(${pendingJoins.size} join code(s) kept alive)`);
-  void name;
-  return {
-    code, link: codeLink('join', code), ref,
-    finish: reply => applyReply(reply),
-    cancel() { /* keep it alive: the host may still answer this one */ },
-  };
+  pendingInvites.set(ref, { pc, link, code });
+  while (pendingInvites.size > 8) { const [k, v] = pendingInvites.entries().next().value; try { v.pc.close(); } catch { /* ignore */ } pendingInvites.delete(k); }
+  nlog(`host: invite #${ref}`, code.length + ' chars', `(${pendingInvites.size} invite(s) open)`);
+  return { code, link: codeLink('join', code), ref };
 }
 
-/** Apply a REPLY code to whichever of our recent join codes it answers. */
+/** Friend: accept an invite. Returns { code, link (reply URL), conn: Promise<Link> } */
+export async function acceptInvite(inviteCodeOrLink) {
+  const o = decodeCode(inviteCodeOrLink);
+  if (o.kind !== 'join') throw new Error('That is a REPLY link — open the INVITE link the host sent you.');
+  nlog('=== FRIEND: accepting an invite');
+  const pc = new RTCPeerConnection(rtcConfig());
+  instrument(pc, 'friend');
+  const link = new Link(pc);
+  await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp });
+  const derived = await setLocalShort(pc, await pc.createAnswer());
+  nlog('friend: derived ICE credentials accepted by this browser:', String(derived));
+  await waitIce(pc);
+  const code = b64u(encodeDesc(pc.localDescription.sdp, true, derived, fpOf(o.sdp)));
+  nlog('friend: reply code', code.length + ' chars — connectivity checks to the host have started');
+  const conn = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 15 * 60000))]);
+  return { code, link: codeLink('reply', code), conn };
+}
+
+/** Host: apply a friend's REPLY to the invite it answers. Resolves with the Link once connected. */
 export async function applyReply(reply) {
   const a = decodeCode(reply);
-  if (a.kind !== 'reply') throw new Error('That is a JOIN code — you need the REPLY from the host.');
-  let entry = a.ref && pendingJoins.get(a.ref);
-  if (entry) nlog(`joiner: reply matches join code #${a.ref}`);
-  else if (!a.ref && pendingJoins.size) { entry = [...pendingJoins.values()].pop(); nlog('joiner: reply has no join-code reference (old host build) — using the latest join code'); }
-  if (!entry) { nlog(`joiner: reply answers join code #${a.ref}, which this tab doesn't have`); throw new Error('That reply is for a join link from another tab or an old session. Send the host a NEW join link from this tab.'); }
+  if (a.kind !== 'reply') throw new Error('That is an INVITE link — the host needs your friend\'s REPLY link.');
+  let entry = a.ref && pendingInvites.get(a.ref);
+  if (entry) nlog(`host: reply matches invite #${a.ref}`);
+  if (!entry) { nlog(`host: reply answers invite #${a.ref}, which this tab doesn't have`); throw new Error('That reply is for an invite from another tab or an old session. Create a new invite.'); }
   const { pc, link } = entry;
-  if (pc.remoteDescription) throw new Error('That reply was already used. Create a new join link.');
-  nlog('joiner: applying reply code');
+  if (pc.remoteDescription) throw new Error('That reply was already used. Create a new invite for this friend.');
+  nlog('host: applying reply');
   await pc.setRemoteDescription({ type: 'answer', sdp: a.sdp });
+  pendingInvites.delete(a.ref);
   return Promise.race([link.opened, new Promise((_, rej) => {
     const fail = () => rej(new Error(diagnose(pc.localDescription.sdp, a.sdp, pc)));
-    const t = setTimeout(fail, 25000);
+    const t = setTimeout(fail, 30000);
     pc.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState === 'failed') { clearTimeout(t); fail(); } });
   })]);
 }
@@ -334,27 +350,10 @@ function diagnose(localSdp, remoteSdp, pc) {
   const remoteTypes = new Set(); let m; while ((m = r.exec(remoteSdp))) remoteTypes.add(m[1]);
   const mine = [c.mdns || c.host4 ? 'local' : null, c.srflx ? 'public IPv4' : null, c.srflx6 ? 'IPv6' : null].filter(Boolean);
   const s = netSettings();
-  let why = `Couldn't open a direct connection (ICE ${pc.iceConnectionState}). You offered: ${mine.join(', ') || 'no addresses'}; host offered: ${[...remoteTypes].join(', ') || 'none'}.`;
+  let why = `Couldn't open a direct connection (ICE ${pc.iceConnectionState}). You offered: ${mine.join(', ') || 'no addresses'}; other side offered: ${[...remoteTypes].join(', ') || 'none'}.`;
   if (!s.stun) why += ' STUN is OFF — only same-Wi-Fi play can work. Turn it on in Controls → Network.';
   else if (!c.srflx && !c.srflx6) why += ' Your network blocked STUN (no public address found) — try a different network.';
-  else why += ' Tips: make sure the host used your LATEST join link; on the same Wi-Fi enter your computer’s local IP in the 🏠 box (one player is enough), make NEW links, and check "client/AP isolation" is off; some strict networks (school/office Wi-Fi, hotspots) block direct connections.';
+  else why += ' Tips: make sure the reply was opened in the tab that created the invite; on the same Wi-Fi enter your computer’s local IP in the 🏠 box (one player is enough), make NEW links, and check "client/AP isolation" is off; some strict networks (school/office Wi-Fi, hotspots) block direct connections.';
   return why;
 }
 
-/** Host: accept a JOIN code/link. Returns { name, code, link (reply link), conn: Promise<Link> } */
-export async function acceptJoinCode(joinCodeOrLink) {
-  const o = decodeCode(joinCodeOrLink);
-  if (o.kind !== 'join') throw new Error('That is a REPLY code — the host needs your friend\'s JOIN link.');
-  nlog('=== HOST: accepting a join code');
-  const pc = new RTCPeerConnection(rtcConfig());
-  instrument(pc, 'host');
-  const link = new Link(pc);
-  await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp });
-  const derived = await setLocalShort(pc, await pc.createAnswer());
-  nlog('host: derived ICE credentials accepted by this browser:', String(derived));
-  await waitIce(pc);
-  const code = b64u(encodeDesc(pc.localDescription.sdp, true, derived, fpOf(o.sdp)));
-  nlog('host: reply code', code.length + ' chars');
-  const conn = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 15 * 60000))]);
-  return { name: '', code, link: codeLink('reply', code), conn };
-}
