@@ -1,0 +1,45 @@
+// Shared gameplay constants. Pure data: used by the simulation (host) and clients.
+export const TICK = 1 / 60;
+export const GRAVITY = 24;
+export const JUMP_V = 8.4;
+export const RUN_SPEED = 7.2;
+export const PLAYER_R = 0.4;
+export const PLAYER_H = 1.8;
+export const EYE_H = 1.6;
+export const HEAD_Y = 1.42;          // hits above feet+HEAD_Y count as headshots
+export const STEP_H = 0.6;           // max auto step-up height
+export const RESPAWN_TIME = 3.5;
+export const SPAWN_PROTECT = 2.0;
+export const REGEN_DELAY = 5;
+export const REGEN_RATE = 14;         // hp per second
+export const MAX_HP = 100;
+export const DEFAULT_KILL_TARGET = 25;
+
+export const TEAMS = [
+  { name: 'Red',   color: 0xe5484d, css: '#e5484d' },
+  { name: 'Blue',  color: 0x3e7bfa, css: '#3e7bfa' },
+  { name: 'Green', color: 0x3fbf6a, css: '#3fbf6a' },
+  { name: 'Gold',  color: 0xf2b533, css: '#f2b533' },
+];
+
+// Bot difficulty: HP is intentionally above a human's 100 so bots are "kinda hard to kill".
+export const BOT_LEVELS = {
+  normal: { hp: 125, reaction: 0.5,  aimErr: 0.05,  turn: 4.5, jumpRate: 0.25, headChance: 0.1 },
+  hard:   { hp: 150, reaction: 0.32, aimErr: 0.032, turn: 6.5, jumpRate: 0.45, headChance: 0.2 },
+  insane: { hp: 180, reaction: 0.2,  aimErr: 0.02,  turn: 9,   jumpRate: 0.6,  headChance: 0.3 },
+};
+
+// Kill-streak rewards (streak = kills since last death).
+export const STREAK_REWARDS = [
+  { streak: 3,  kind: 'speed',  label: 'SPEED BOOST',  dur: 15 },
+  { streak: 5,  kind: 'damage', label: 'DAMAGE x1.5',  dur: 15 },
+  { streak: 7,  kind: 'shield', label: 'OVERSHIELD',   amount: 100 },
+  { streak: 10, kind: 'rapid',  label: 'RAPID FIRE',   dur: 15 },
+  { streak: 15, kind: 'juggernaut', label: 'JUGGERNAUT', dur: 20, amount: 150 },
+];
+
+export const BOT_NAMES = [
+  'Viper', 'Havoc', 'Rook', 'Specter', 'Talon', 'Blitz', 'Onyx', 'Raptor', 'Jinx', 'Nomad',
+  'Cobalt', 'Wraith', 'Fang', 'Ember', 'Glitch', 'Sable', 'Kestrel', 'Bishop', 'Volt', 'Mako',
+  'Ghost', 'Rogue', 'Quill', 'Drift', 'Hex', 'Crux', 'Zephyr', 'Atlas', 'Bandit', 'Saber',
+];
