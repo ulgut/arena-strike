@@ -46,7 +46,7 @@ for (const map of MAPS) {
   const before = g.teamScores[0];
   for (let i = 0; i < 60 * 11; i++) { g.step(TICK); for (const e of g.drainEvents()) seen[e.type] = (seen[e.type] || 0) + 1; }
   const enemiesAlive = [...g.players.values()].filter(p => p.team === 1 && p.alive).length;
-  const ok = seen.cmd >= 1 && seen.revealedByUav > 0 && seen.jet === 1 && seen.boom >= 7 && seen.droneShots > 0 && seen.nukeboom === 1 && g.over && g.winner === 0 && enemiesAlive === 0;
+  const ok = seen.cmd >= 1 && seen.revealedByUav > 0 && seen.jet === 1 && seen.boom >= 7 && seen.nukeboom === 1 && g.over && g.winner === 0 && enemiesAlive === 0;
   console.log(`tech test: cmds=${seen.cmd} uavRevealed=${seen.revealedByUav} ents=${seen.ents} jet=${seen.jet} booms=${seen.boom} droneShots=${seen.droneShots} airstrikeKills=${seen['kill:airstrike'] || 0} nukeKills=${g.teamScores[0] - before} over=${g.over} winner=${g.winner} => ${ok ? 'PASS' : 'FAIL'}`);
   if (!ok) process.exit(1);
 }
@@ -60,5 +60,21 @@ for (const map of MAPS) {
   const top = [...g.players.values()].sort((a, b) => b.kills - a.kills)[0];
   const ok = dualAt !== null && dualAt >= 20 && g.players.get(g.dualId).dual;
   console.log(`dual test: first dual at team score ${dualAt} (${dualId}); final holder ${g.dualId}, top fragger ${top.id} => ${ok ? 'PASS' : 'FAIL'}`);
+  if (!ok) process.exit(1);
+}
+
+// ---- attack drone shoots a visible enemy (deterministic setup on open ground)
+{
+  const { streakReward } = await import('../src/sim/gadgets.js');
+  const g = new Game({ mapId: 'foundry', teams: 2, killTarget: 999 });
+  const hero = g.addPlayer({ name: 'hero', team: 0 }), foe = g.addPlayer({ name: 'foe', team: 1, ctrl: 'remote' });
+  for (let i = 0; i < 20; i++) g.step(TICK);
+  for (const [p, x] of [[hero, 0], [foe, 10]]) Object.assign(p, { x, y: 0, z: 22, vx: 0, vy: 0, vz: 0, alive: true, drop: false, onGround: true, protectUntil: 0, hp: 100 });
+  hero.ctrl = 'remote';
+  streakReward(g, hero, 'drone');
+  let droneShots = 0;
+  for (let i = 0; i < 60 * 4; i++) { g.step(TICK); for (const e of g.drainEvents()) if (e.type === 'shot' && e.src === 'drone') droneShots++; }
+  const ok = droneShots > 3 && foe.hp < 100 || foe.deaths > 0;
+  console.log(`drone test: shots=${droneShots} foeHp=${Math.round(foe.hp)} deaths=${foe.deaths} => ${ok ? 'PASS' : 'FAIL'}`);
   if (!ok) process.exit(1);
 }
