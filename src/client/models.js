@@ -1,0 +1,144 @@
+// Low-poly procedural models: soldiers, guns, pickups.
+import * as THREE from 'three';
+import { TEAMS } from '../sim/constants.js';
+
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const matCache = new Map();
+export function mat(color, opts = {}) {
+  const key = color + JSON.stringify(opts);
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1, ...opts }));
+  return matCache.get(key);
+}
+
+function mesh(geo, m, x = 0, y = 0, z = 0) {
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  o.castShadow = true;
+  o.receiveShadow = true;
+  return o;
+}
+
+// ---------------------------------------------------------------- guns
+// Gun models point down -Z. userData.muzzle = Object3D at barrel tip.
+export function makeGun(id) {
+  const g = new THREE.Group();
+  const dark = mat(0x2b2f36, { metalness: 0.6, roughness: 0.4 });
+  const mid = mat(0x454b55, { metalness: 0.5, roughness: 0.5 });
+  const accent = mat(0x6b7f4a);
+  const wood = mat(0x7a4a22, { roughness: 0.8 });
+  let muzzleZ = -0.5;
+  switch (id) {
+    case 'pistol':
+      g.add(mesh(box(0.05, 0.07, 0.2), dark, 0, 0, -0.06));
+      g.add(mesh(box(0.045, 0.12, 0.06), mid, 0, -0.08, 0.01));
+      muzzleZ = -0.17; break;
+    case 'smg':
+      g.add(mesh(box(0.06, 0.09, 0.36), dark, 0, 0, -0.12));
+      g.add(mesh(box(0.04, 0.2, 0.05), mid, 0, -0.13, -0.14));
+      g.add(mesh(box(0.045, 0.1, 0.05), mid, 0, -0.08, 0.02));
+      g.add(mesh(box(0.03, 0.03, 0.12), dark, 0, 0.01, -0.36));
+      g.add(mesh(box(0.03, 0.04, 0.05), accent, 0, 0.065, -0.06));
+      muzzleZ = -0.43; break;
+    case 'shotgun':
+      g.add(mesh(box(0.065, 0.09, 0.5), dark, 0, 0, -0.18));
+      g.add(mesh(box(0.05, 0.05, 0.42), mid, 0, -0.065, -0.3));
+      g.add(mesh(box(0.07, 0.06, 0.18), wood, 0, -0.065, -0.3));
+      g.add(mesh(box(0.06, 0.13, 0.2), wood, 0, -0.06, 0.12));
+      muzzleZ = -0.45; break;
+    case 'sniper':
+      g.add(mesh(box(0.06, 0.09, 0.55), dark, 0, 0, -0.15));
+      g.add(mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 8).rotateX(Math.PI / 2), dark, 0, 0.01, -0.65));
+      g.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 10).rotateX(Math.PI / 2), mid, 0, 0.09, -0.15));
+      g.add(mesh(box(0.06, 0.12, 0.24), accent, 0, -0.04, 0.2));
+      g.add(mesh(box(0.04, 0.12, 0.05), mid, 0, -0.1, 0.0));
+      muzzleZ = -0.9; break;
+    default: // rifle
+      g.add(mesh(box(0.065, 0.1, 0.5), dark, 0, 0, -0.12));
+      g.add(mesh(box(0.045, 0.16, 0.07), mid, 0, -0.12, -0.1));
+      g.add(mesh(box(0.05, 0.11, 0.05), mid, 0, -0.09, 0.04));
+      g.add(mesh(box(0.055, 0.09, 0.2), accent, 0, -0.01, 0.2));
+      g.add(mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.25, 8).rotateX(Math.PI / 2), dark, 0, 0.01, -0.48));
+      g.add(mesh(box(0.035, 0.05, 0.08), dark, 0, 0.075, -0.1));
+      muzzleZ = -0.6;
+  }
+  const m = new THREE.Object3D();
+  m.position.set(0, 0.01, muzzleZ);
+  g.add(m);
+  g.userData.muzzle = m;
+  return g;
+}
+
+// ---------------------------------------------------------------- soldier
+export function makeSoldier(team) {
+  const tc = TEAMS[team].color;
+  const body = mat(tc, { roughness: 0.55 });
+  const darkTeam = mat(new THREE.Color(tc).multiplyScalar(0.45).getHex(), { roughness: 0.7 });
+  const gear = mat(0x2a2d33, { roughness: 0.8 });
+  const skin = mat(0xc9a07a);
+  const visor = mat(0x111111, { emissive: 0x33e0ff, emissiveIntensity: 1.6 });
+
+  const root = new THREE.Group();
+  const hips = new THREE.Group(); hips.position.y = 0.92; root.add(hips);
+  const legs = [];
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Group(); leg.position.set(sx * 0.13, 0, 0); hips.add(leg);
+    leg.add(mesh(box(0.2, 0.5, 0.22), darkTeam, 0, -0.25, 0));
+    leg.add(mesh(box(0.18, 0.42, 0.2), gear, 0, -0.68, 0));
+    leg.add(mesh(box(0.2, 0.1, 0.3), gear, 0, -0.87, -0.04));
+    legs.push(leg);
+  }
+  const torso = new THREE.Group(); torso.position.y = 0.92; root.add(torso);
+  torso.add(mesh(box(0.56, 0.62, 0.32), body, 0, 0.33, 0));
+  torso.add(mesh(box(0.5, 0.36, 0.08), gear, 0, 0.36, -0.18)); // vest plate
+  torso.add(mesh(box(0.4, 0.32, 0.14), gear, 0, 0.38, 0.22));  // backpack
+  const head = new THREE.Group(); head.position.y = 0.72; torso.add(head);
+  head.add(mesh(box(0.28, 0.3, 0.28), skin, 0, 0.0, 0));
+  head.add(mesh(box(0.33, 0.16, 0.33), darkTeam, 0, 0.12, 0)); // helmet
+  head.add(mesh(box(0.26, 0.07, 0.04), visor, 0, 0.02, -0.15));
+  // arms + gun (pitch with aim)
+  const arms = new THREE.Group(); arms.position.set(0, 0.55, 0); torso.add(arms);
+  arms.add(mesh(box(0.13, 0.13, 0.42), body, 0.3, -0.06, -0.15));
+  arms.add(mesh(box(0.13, 0.13, 0.42), body, -0.2, -0.08, -0.22));
+  const gunHolder = new THREE.Group(); gunHolder.position.set(0.12, -0.05, -0.35); arms.add(gunHolder);
+  // shield bubble + power aura
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), new THREE.MeshBasicMaterial({ color: 0x55aaff, transparent: true, opacity: 0.18, depthWrite: false }));
+  shield.position.y = 0.95; shield.visible = false; root.add(shield);
+  const aura = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.75, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff3333, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+  aura.position.y = 0.05; aura.visible = false; root.add(aura);
+
+  root.userData = { legs, torso, arms, gunHolder, head, shield, aura, gunId: null, gun: null, bodyMat: body };
+  return root;
+}
+
+export function setSoldierGun(s, id) {
+  const u = s.userData;
+  if (u.gunId === id) return;
+  if (u.gun) u.gunHolder.remove(u.gun);
+  u.gun = makeGun(id);
+  u.gun.scale.setScalar(1.25);
+  u.gunHolder.add(u.gun);
+  u.gunId = id;
+}
+
+// ---------------------------------------------------------------- pickups
+export function makePickup(pk) {
+  const g = new THREE.Group();
+  const ringColor = pk.kind === 'health' ? 0x44ff88 : 0xffc040;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.12, 20), mat(0x30343a, { metalness: 0.6 }));
+  base.position.y = 0.06; base.receiveShadow = true; g.add(base);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 6, 28).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: ringColor }));
+  ring.position.y = 0.13; g.add(ring);
+  const item = new THREE.Group(); item.position.y = 0.9; g.add(item);
+  if (pk.kind === 'health') {
+    item.add(mesh(box(0.5, 0.5, 0.5), mat(0xf4f4f4)));
+    const red = mat(0xe02424, { emissive: 0x600000 });
+    item.add(mesh(box(0.52, 0.14, 0.36), red)); item.add(mesh(box(0.52, 0.36, 0.14), red));
+    item.add(mesh(box(0.14, 0.52, 0.36), red).rotateZ(Math.PI / 2));
+  } else {
+    const gun = makeGun(pk.w); gun.scale.setScalar(1.6); gun.rotation.y = Math.PI / 2; item.add(gun);
+  }
+  const glow = new THREE.PointLight(ringColor, 0, 0); void glow;
+  g.position.set(pk.x, pk.y, pk.z);
+  g.userData = { item, ring };
+  return g;
+}

@@ -233,6 +233,7 @@ export class Game {
   kill(victim, killer, weaponId, head) {
     victim.alive = false;
     victim.hp = 0;
+    victim.killedBy = killer && killer !== victim ? killer.id : null;
     victim.deaths++;
     victim.streak = 0;
     victim.shield = 0;

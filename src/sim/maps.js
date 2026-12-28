@@ -79,10 +79,9 @@ function cornerSpawns(half, inset = 10) {
 // Spawn bunker: two L walls with gaps around a corner zone.
 function bunker(b, half, mat, tint) {
   const c = half - 1;
-  b(c - 20, c - 22, c - 12, c - 21, 0, 3, mat, tint);
-  b(c - 7, c - 22, c - 2, c - 21, 0, 3, mat, tint);
-  b(c - 22, c - 20, c - 21, c - 12, 0, 3, mat, tint);
-  b(c - 22, c - 7, c - 21, c - 2, 0, 3, mat, tint);
+  // flank walls only; the diagonal toward the map centre stays open
+  b(c - 15, c - 22, c - 6, c - 21, 0, 3, mat, tint);
+  b(c - 22, c - 15, c - 21, c - 6, 0, 3, mat, tint);
   b(c - 19, c - 19, c - 17.5, c - 17.5, 0, 1.2, 'crate');
 }
 
@@ -290,7 +289,7 @@ function neon() {
   const m = builder(size, -4);
   const { B, S, Q, half } = m;
   m.ground([[-50, -3, 50, 3]], 'asphalt');
-  m.walls(14, 'brick', 0x5a4a52);
+  m.walls(14, 'brick', 0x9a8a92);
   // subway trench: stairs at the ends, tunnel roof over the middle
   S(-50, -3, -42, 3, '-x', -4, 0, 'concrete');
   S(42, -3, 50, 3, '+x', -4, 0, 'concrete');
@@ -306,7 +305,7 @@ function neon() {
   Q((b, s, sx, sz) => {
     const nt = neonTints[(sx > 0 ? 1 : 0) + (sz > 0 ? 2 : 0)];
     // main building (roof y=8) with exterior stairs
-    b(20, 18, 38, 36, 0, 8, 'brick', 0x7a5c5c);
+    b(20, 18, 38, 36, 0, 8, 'brick', 0xc8a8a0);
     b(20, 18, 27, 18.6, 8, 9, 'concrete', 0x4c4f55);
     b(31, 18, 38, 18.6, 8, 9, 'concrete', 0x4c4f55);
     b(20, 35.4, 30, 36, 8, 9, 'concrete', 0x4c4f55);
@@ -346,7 +345,7 @@ function neon() {
   B(-3, -10, 3, -6, 0, 2.8, 'plaster', 0x7a4f6b); B(-3, 6, 3, 10, 0, 2.8, 'plaster', 0x7a4f6b);
   B(-3, -10.15, 3, -10, 2, 2.4, 'neon', 0xfff04a, { noCollide: true });
   B(-3, 10, 3, 10.15, 2, 2.4, 'neon', 0xfff04a, { noCollide: true });
-  Q((b) => bunker(b, half, 'brick', 0x6a5058));
+  Q((b) => bunker(b, half, 'brick', 0xb09098));
 
   return {
     id: 'neon', name: 'Neon District', desc: 'Night city: rooftops, sky bridges and a subway tunnel under the main street.',
@@ -361,8 +360,8 @@ function neon() {
     ],
     theme: {
       skyTop: 0x05060f, skyBottom: 0x2a1840, fog: 0x1a1430, fogNear: 30, fogFar: 200,
-      sun: 0x9fb4ff, sunInt: 1.0, sunDir: [0.4, 0.8, -0.5], hemiSky: 0x6a5acd, hemiGround: 0x20182a, hemiInt: 0.9,
-      floorMat: 'asphalt', floorTint: 0x3a3a44, night: true,
+      sun: 0xa8bcff, sunInt: 1.8, sunDir: [0.4, 0.8, -0.5], hemiSky: 0x8c7cf0, hemiGround: 0x3a2c48, hemiInt: 2.2,
+      floorMat: 'asphalt', floorTint: 0x5a5a66, night: true,
     },
   };
 }

@@ -1,0 +1,62 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Renderer benchmark</title>
+<style>html,body{margin:0;height:100%;background:#000;color:#fff;font:14px monospace}#c{position:fixed;inset:0}#out{position:fixed;left:8px;top:8px;white-space:pre;background:#000a;padding:6px;z-index:2}</style>
+<script src="src/boot-importmap.js"></script>
+</head><body><div id="c"></div><div id="out">running…</div>
+<script type="module">
+import { Renderer } from './src/client/render.js';
+import { MAPS } from './src/sim/maps.js';
+import { World } from './src/sim/world.js';
+import { makePickups } from './src/sim/game.js';
+const out = document.getElementById('out');
+const log = s => { out.textContent += '\n' + s; console.log(s); };
+const params = new URLSearchParams(location.search);
+const FRAMES = +(params.get('frames') || 300);
+const results = { gpu: window.__GPU, maps: {} };
+try {
+  const t0 = performance.now();
+  const rd = await Renderer.create(document.getElementById('c'));
+  results.backend = rd.backend; results.initMs = performance.now() - t0;
+  log(`backend=${rd.backend} init=${results.initMs.toFixed(0)}ms size=${rd.w}x${rd.h}`);
+  const sync = async () => {
+    if (rd.r.backend && rd.r.backend.device) await rd.r.backend.device.queue.onSubmittedWorkDone();
+    else { const gl = rd.r.getContext(); const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+  };
+  for (const map of MAPS) {
+    const world = new World(map);
+    const players = new Map();
+    for (let i = 0; i < 16; i++) {
+      const sp = map.spawns[i % 4][(i / 4) | 0];
+      players.set('b' + i, { id: 'b' + i, name: 'Bot ' + i, team: i % 4, x: sp.x, y: world.groundBelow(sp.x, 100, sp.z), z: sp.z, yaw: i, pitch: 0, alive: true, hp: 100, shield: i % 3 === 0 ? 50 : 0, power: {}, protectUntil: 0, weapons: [{ id: ['rifle','smg','shotgun','sniper'][i % 4], mag: 30, reloadUntil: 0 }], cur: 0, vx: 0, vz: 0, onGround: true });
+    }
+    const pickups = makePickups(map, world);
+    const res = {};
+    for (const nViews of [1, 2]) {
+      const t1 = performance.now();
+      rd.setViews(nViews === 1 ? ['b0'] : ['b0', 'b1']);
+      rd.loadMap(map); rd.setPickups(pickups);
+      const state = { players, pickups, time: 0 };
+      rd.update(state, 1 / 60); rd.render(); await sync();
+      const firstFrame = performance.now() - t1;
+      // warmup
+      for (let f = 0; f < 30; f++) { state.time += 1 / 60; rd.update(state, 1 / 60); rd.render(); }
+      await sync();
+      const t2 = performance.now();
+      for (let f = 0; f < FRAMES; f++) {
+        state.time += 1 / 60;
+        for (const p of players.values()) { p.yaw += 0.01; p.x += Math.sin(state.time + p.yaw) * 0.05; }
+        rd.update(state, 1 / 60);
+        rd.render();
+        if (f % 20 === 0) rd.onShot({ s: 'b2', w: 'rifle', o: [players.get('b2').x, 2, players.get('b2').z], e: [[0, 2, 0, 1]] }, state);
+      }
+      await sync();
+      const ms = (performance.now() - t2) / FRAMES;
+      res[nViews + 'view'] = { msPerFrame: +ms.toFixed(2), fps: +(1000 / ms).toFixed(0), firstFrameMs: +firstFrame.toFixed(0) };
+      log(`${map.id.padEnd(8)} views=${nViews}  ${ms.toFixed(2)} ms/frame (~${(1000 / ms).toFixed(0)} fps)  first frame ${firstFrame.toFixed(0)}ms`);
+    }
+    results.maps[map.id] = res;
+  }
+} catch (e) { log('ERROR ' + (e.stack || e)); results.error = String(e); }
+window.__BENCH = results;
+log('done');
+</script></body></html>

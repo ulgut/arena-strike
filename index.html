@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arena Strike</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎯</text></svg>">
+  <script src="src/boot-importmap.js"></script>
+  <script src="vendor/peerjs.min.js"></script>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="hud" class="hidden"></div>
+
+  <div id="clicktoplay" class="overlay hidden">
+    <div class="panel small">
+      <h2 id="ctp-title">Click to play</h2>
+      <p id="ctp-help"></p>
+      <div class="row">
+        <button id="ctp-resume" class="primary">Play</button>
+        <button id="ctp-quit">Quit to menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="menu" class="overlay">
+    <!-- MAIN -->
+    <section id="scr-main" class="panel">
+      <h1>ARENA<span>STRIKE</span></h1>
+      <p class="sub">Team deathmatch · bots · split-screen · peer-to-peer online</p>
+      <label class="name">Your name <input id="name1" maxlength="16" placeholder="Player 1"></label>
+      <div class="big-buttons">
+        <button data-go="setup" data-mode="solo" class="primary">▶ Play vs Bots</button>
+        <button data-go="setup" data-mode="split">👥 Split-Screen (2 players, 1 computer)</button>
+        <button data-go="online">🌐 Online (1 player per computer)</button>
+        <button data-go="leaderboard">🏆 Leaderboard</button>
+        <button data-go="controls">⌨ Controls</button>
+      </div>
+      <p class="fine" id="gpu-info"></p>
+    </section>
+
+    <!-- MATCH SETUP (solo / split / host) -->
+    <section id="scr-setup" class="panel hidden">
+      <h2 id="setup-title">Match setup</h2>
+      <div class="field"><span>Map</span><div id="map-cards" class="cards"></div></div>
+      <div class="grid2">
+        <div class="field"><span>Teams</span>
+          <div class="seg" id="seg-teams"><button data-v="2" class="on">2 teams</button><button data-v="4">4 teams</button></div></div>
+        <div class="field"><span>Players per team <small>(bots fill empty slots)</small></span>
+          <div class="seg" id="seg-size"></div></div>
+        <div class="field"><span>Bot difficulty</span>
+          <div class="seg" id="seg-diff"><button data-v="normal">Normal</button><button data-v="hard" class="on">Hard</button><button data-v="insane">Insane</button></div></div>
+        <div class="field"><span>Kills to win</span>
+          <div class="seg" id="seg-target"><button data-v="10">10</button><button data-v="25" class="on">25</button><button data-v="50">50</button></div></div>
+      </div>
+      <div id="split-opts" class="hidden">
+        <div class="grid2">
+          <label class="field"><span>Player 2 name</span><input id="name2" maxlength="16" placeholder="Player 2"></label>
+          <div class="field"><span>Player 1 team</span><div class="seg teamseg" id="seg-p1team"></div></div>
+          <div class="field"><span>Player 2 team</span><div class="seg teamseg" id="seg-p2team"></div></div>
+        </div>
+        <p class="fine">P1 (left screen): WASD + mouse. P2 (right screen): Arrow keys, Enter = fire, Right Shift = jump, / = switch gun. Gamepads work too.</p>
+      </div>
+      <div id="solo-opts">
+        <div class="field"><span>Your team</span><div class="seg teamseg" id="seg-soloteam"></div></div>
+      </div>
+      <div class="row">
+        <button data-go="main">← Back</button>
+        <button id="btn-start" class="primary">Start match</button>
+      </div>
+    </section>
+
+    <!-- ONLINE -->
+    <section id="scr-online" class="panel hidden">
+      <h2>Online — one player per computer</h2>
+      <p class="sub">Direct peer-to-peer (WebRTC). Works in the same room or across town. The host's computer runs the match and the bots.</p>
+      <div class="grid2">
+        <div class="card-box">
+          <h3>Host a game</h3>
+          <p>Create a room and share the code with your friends.</p>
+          <button id="btn-host" class="primary">Create room</button>
+        </div>
+        <div class="card-box">
+          <h3>Join a game</h3>
+          <input id="join-code" maxlength="8" placeholder="ROOM CODE" style="text-transform:uppercase">
+          <button id="btn-join" class="primary">Join</button>
+        </div>
+      </div>
+      <details class="manual">
+        <summary>No internet signaling? Connect manually (copy/paste codes)</summary>
+        <p class="fine">Fully serverless fallback: the joiner creates an offer code, sends it to the host (chat/text), the host pastes it and sends back an answer code.</p>
+        <div class="grid2">
+          <div class="card-box">
+            <h3>Joiner</h3>
+            <button id="man-offer">1. Create offer code</button>
+            <textarea id="man-offer-out" readonly placeholder="offer code appears here — send it to the host"></textarea>
+            <textarea id="man-answer-in" placeholder="3. paste the host's answer code here"></textarea>
+            <button id="man-connect" class="primary">4. Connect</button>
+          </div>
+          <div class="card-box">
+            <h3>Host</h3>
+            <p class="fine">Create a room first (above), then in the lobby use “Add player manually”.</p>
+          </div>
+        </div>
+      </details>
+      <p id="online-status" class="status"></p>
+      <div class="row"><button data-go="main">← Back</button></div>
+    </section>
+
+    <!-- LOBBY -->
+    <section id="scr-lobby" class="panel hidden">
+      <h2>Lobby <span id="lobby-code" class="code"></span></h2>
+      <p class="sub" id="lobby-sub"></p>
+      <div id="lobby-teams" class="lobby-teams"></div>
+      <div id="lobby-settings"></div>
+      <details id="lobby-manual" class="manual hidden">
+        <summary>Add player manually (copy/paste)</summary>
+        <textarea id="lm-offer-in" placeholder="paste the joiner's offer code"></textarea>
+        <button id="lm-accept">Create answer code</button>
+        <textarea id="lm-answer-out" readonly placeholder="answer code appears here — send it back"></textarea>
+      </details>
+      <p id="lobby-status" class="status"></p>
+      <div class="row">
+        <button id="lobby-leave">Leave</button>
+        <button id="lobby-start" class="primary hidden">Start match</button>
+      </div>
+    </section>
+
+    <!-- LEADERBOARD -->
+    <section id="scr-leaderboard" class="panel hidden">
+      <h2>🏆 All-time leaderboard <small>(this computer)</small></h2>
+      <div id="lb-table"></div>
+      <div class="row"><button data-go="main">← Back</button><button id="lb-clear">Clear</button></div>
+    </section>
+
+    <!-- CONTROLS -->
+    <section id="scr-controls" class="panel hidden">
+      <h2>Controls</h2>
+      <div class="grid2">
+        <div class="card-box"><h3>Player 1 / Online</h3>
+          <table class="keys">
+            <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
+            <tr><td>Aim</td><td>Mouse</td></tr>
+            <tr><td>Fire</td><td>Left click</td></tr>
+            <tr><td>Scope (sniper)</td><td>Right click</td></tr>
+            <tr><td>Jump</td><td><kbd>Space</kbd></td></tr>
+            <tr><td>Reload</td><td><kbd>R</kbd> (also automatic)</td></tr>
+            <tr><td>Switch gun</td><td><kbd>Q</kbd> / wheel / <kbd>1</kbd><kbd>2</kbd></td></tr>
+            <tr><td>Scoreboard</td><td><kbd>Tab</kbd></td></tr>
+            <tr><td>Pause / menu</td><td><kbd>Esc</kbd></td></tr>
+          </table></div>
+        <div class="card-box"><h3>Player 2 (split-screen)</h3>
+          <table class="keys">
+            <tr><td>Move / turn</td><td><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></td></tr>
+            <tr><td>Fire</td><td><kbd>Enter</kbd></td></tr>
+            <tr><td>Jump</td><td><kbd>Right Shift</kbd></td></tr>
+            <tr><td>Switch gun</td><td><kbd>/</kbd></td></tr>
+            <tr><td>Strafe (optional)</td><td><kbd>,</kbd> <kbd>.</kbd></td></tr>
+            <tr><td>Aiming up/down</td><td>automatic (aim assist)</td></tr>
+            <tr><td>Reload</td><td>automatic</td></tr>
+          </table>
+          <p class="fine">Gamepads: left stick move, right stick aim, RT fire, LT scope, A jump, X reload, Y switch.</p></div>
+      </div>
+      <div class="field"><span>Mouse sensitivity</span><input type="range" id="sens" min="0.2" max="3" step="0.05"></div>
+      <div class="field"><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.05"></div>
+      <div class="field"><span>Graphics backend</span><div class="seg" id="seg-gpu"><button data-v="webgpu">WebGPU</button><button data-v="webgl">WebGL2</button></div></div>
+      <div class="row"><button data-go="main">← Back</button></div>
+    </section>
+
+    <!-- END OF MATCH -->
+    <section id="scr-end" class="panel wide hidden">
+      <h2 id="end-title"></h2>
+      <div id="end-board"></div>
+      <div class="row">
+        <button id="end-menu">Main menu</button>
+        <button id="end-again" class="primary">Play again</button>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

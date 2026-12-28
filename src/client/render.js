@@ -1,0 +1,500 @@
+// Three.js renderer: map building, avatars, first-person viewmodels, effects, split-screen viewports.
+import * as THREE from 'three';
+import { getTexture, radialSprite, textSprite } from './textures.js';
+import { makeSoldier, setSoldierGun, makeGun, makePickup } from './models.js';
+import { EYE_H, TEAMS } from '../sim/constants.js';
+import { WEAPONS } from '../sim/weapons.js';
+
+const MAT_DEFAULTS = {
+  concrete: { tint: 0xb8bcc0, scale: 4, rough: 0.92 },
+  metal: { tint: 0x8a9099, scale: 2, rough: 0.55, metal: 0.45 },
+  crate: { tint: 0xffffff, scale: 0, rough: 0.85 },
+  container: { tint: 0xb5452f, scale: 2.5, rough: 0.6, metal: 0.3 },
+  sand: { tint: 0xd9b27c, scale: 6, rough: 1 },
+  rock: { tint: 0xa0704a, scale: 5, rough: 0.95 },
+  sandstone: { tint: 0xd8b98a, scale: 4, rough: 0.9 },
+  brick: { tint: 0xffffff, scale: 3, rough: 0.9 },
+  asphalt: { tint: 0x4a4a52, scale: 6, rough: 0.95 },
+  plaster: { tint: 0x9aa4ae, scale: 4, rough: 0.9 },
+  neon: { tint: 0xffffff, scale: 0, basic: true },
+};
+
+export const wid = p => p.wid || (p.weapons && p.weapons[p.cur] && p.weapons[p.cur].id) || 'rifle';
+
+export class Renderer {
+  // backend: 'webgpu' | 'webgl'. The 'three' import map decides which build is loaded (see index.html).
+  static async create(container) {
+    const rd = new Renderer();
+    let r;
+    if (THREE.WebGPURenderer) {
+      r = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
+      await r.init();
+      rd.backend = r.backend && r.backend.isWebGPUBackend ? 'webgpu' : 'webgl2 (webgpu fallback)';
+    } else {
+      r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      rd.backend = 'webgl2';
+    }
+    rd.init(container, r);
+    return rd;
+  }
+
+  init(container, r) {
+    this.container = container;
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.WebGPURenderer ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.0;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.autoClear = false;
+    container.appendChild(r.domElement);
+    this.r = r;
+    this.flashTex = radialSprite('rgba(255,200,90,1)');
+    this.views = [];
+    this.avatars = new Map();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  get canvas() { return this.r.domElement; }
+
+  resize() {
+    const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
+    this.r.setSize(w, h);
+    this.w = w; this.h = h;
+    this.layoutViews();
+  }
+
+  // ------------------------------------------------------------ map
+  loadMap(map) {
+    this.dispose();
+    const scene = new THREE.Scene();
+    this.scene = scene;
+    this.map = map;
+    const th = map.theme;
+    scene.fog = new THREE.Fog(th.fog, th.fogNear, th.fogFar);
+    scene.background = new THREE.Color(th.fog);
+
+    // sky: equirectangular canvas gradient (+ sun glow, stars). Works on both WebGL and WebGPU backends.
+    scene.background = skyTexture(th);
+
+    // lights
+    scene.add(new THREE.HemisphereLight(th.hemiSky, th.hemiGround, th.hemiInt));
+    const sun = new THREE.DirectionalLight(th.sun, th.sunInt);
+    const sd = new THREE.Vector3(...th.sunDir).normalize();
+    sun.position.copy(sd).multiplyScalar(120);
+    sun.castShadow = true;
+    const half = map.size / 2;
+    Object.assign(sun.shadow.camera, { left: -half - 5, right: half + 5, top: half + 5, bottom: -half - 5, near: 1, far: 320 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.04;
+    sun.shadow.camera.layers.enableAll();
+    scene.add(sun); scene.add(sun.target);
+
+    // static geometry, merged per material
+    const groups = new Map();
+    for (const b of map.boxes) {
+      const key = b.mat;
+      if (!groups.has(key)) groups.set(key, { pos: [], nor: [], uv: [], col: [], idx: [] });
+      addBox(groups.get(key), b, MAT_DEFAULTS[b.mat] || MAT_DEFAULTS.concrete);
+    }
+    const neonBoxes = [];
+    for (const [key, g] of groups) {
+      const d = MAT_DEFAULTS[key] || MAT_DEFAULTS.concrete;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
+      geo.setIndex(g.idx);
+      geo.computeBoundingSphere();
+      let m;
+      if (d.basic) m = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
+      else m = new THREE.MeshStandardMaterial({ map: getTexture(key), vertexColors: true, roughness: d.rough, metalness: d.metal || 0 });
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.castShadow = !d.basic; mesh.receiveShadow = !d.basic;
+      scene.add(mesh);
+    }
+    for (const b of map.boxes) if (b.mat === 'neon') neonBoxes.push(b);
+    // floor plane (below pits)
+    const ft = getTexture(th.floorMat).clone(); ft.needsUpdate = true;
+    ft.repeat.set(map.size / 6, map.size / 6);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(map.size, map.size), new THREE.MeshStandardMaterial({ map: ft, color: th.floorTint, roughness: 0.95 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = map.floorY; floor.receiveShadow = true;
+    scene.add(floor);
+    // outer terrain to hide the void beyond the walls
+    const outer = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: th.floorTint, roughness: 1 }));
+    outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; scene.add(outer);
+
+    // neon glow lights (a few, static)
+    if (th.night) {
+      neonBoxes.sort((a, b) => (b.maxX - b.minX + b.maxZ - b.minZ) - (a.maxX - a.minX + a.maxZ - a.minZ));
+      for (const b of neonBoxes.slice(0, 10)) {
+        const l = new THREE.PointLight(b.tint, 30, 22, 1.6);
+        l.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
+        scene.add(l);
+      }
+      for (const [x, z] of [[-45, -45], [45, 45], [45, -45], [-45, 45], [0, 25], [0, -25]]) {
+        const l = new THREE.PointLight(0xffb070, 40, 30, 1.5); l.position.set(x, 7, z); scene.add(l);
+      }
+    }
+
+    // pickups
+    this.pickupMeshes = [];
+
+    // effects pools
+    this.tracers = [];
+    const trGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5);
+    for (let i = 0; i < 96; i++) {
+      const m = new THREE.Mesh(trGeo, new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      m.visible = false; scene.add(m); this.tracers.push({ m, life: 0 });
+    }
+    this.sparks = [];
+    const sparkTex = radialSprite('rgba(255,220,150,1)');
+    const bloodTex = radialSprite('rgba(220,30,30,1)');
+    for (let i = 0; i < 96; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      s.visible = false; scene.add(s); this.sparks.push({ s, life: 0, max: 0.2 });
+    }
+    this.bloodTex = bloodTex; this.sparkTex = sparkTex;
+    this.flashTex = radialSprite('rgba(255,200,90,1)');
+    this.trIdx = 0; this.spIdx = 0;
+    this.avatars = new Map();
+    this.setViews(this.views.map(v => v.pid));
+  }
+
+  setPickups(pickups) {
+    for (const m of this.pickupMeshes || []) this.scene.remove(m);
+    this.pickupMeshes = pickups.map(pk => { const m = makePickup(pk); this.scene.add(m); return m; });
+  }
+
+  dispose() {
+    if (!this.scene) return;
+    this.scene.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material && !o.material.map?.isCanvasTexture) o.material.dispose?.();
+    });
+    this.scene = null;
+  }
+
+  // ------------------------------------------------------------ views
+  setViews(pids) {
+    this.views = pids.map((pid, i) => {
+      const cam = new THREE.PerspectiveCamera(75, 1, 0.05, 1200);
+      cam.rotation.order = 'YXZ';
+      cam.layers.enable(0);
+      for (let j = 0; j < 4; j++) if (j !== i) cam.layers.enable(1 + j);
+      const vmScene = new THREE.Scene();
+      vmScene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.6));
+      const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1, 2, 1); vmScene.add(dl);
+      const vmCam = new THREE.PerspectiveCamera(62, 1, 0.01, 10);
+      const vmRoot = new THREE.Group(); vmScene.add(vmRoot);
+      const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      flash.visible = false; flash.scale.setScalar(0.25);
+      vmScene.add(flash);
+      return { pid, i, cam, vmScene, vmCam, vmRoot, gun: null, gunId: null, flash, flashT: 0, kick: 0, camKick: 0, bobT: 0, camY: null, rect: [0, 0, 1, 1], zoomF: 1, deathT: 0 };
+    });
+    this.layoutViews();
+  }
+
+  layoutViews() {
+    const n = this.views.length;
+    this.views.forEach((v, i) => {
+      v.rect = n === 2 ? [i * 0.5, 0, 0.5, 1] : [0, 0, 1, 1];
+      const aspect = (v.rect[2] * this.w) / (v.rect[3] * this.h);
+      v.cam.aspect = aspect; v.cam.updateProjectionMatrix();
+      v.vmCam.aspect = aspect; v.vmCam.updateProjectionMatrix();
+    });
+  }
+
+  // ------------------------------------------------------------ per-frame
+  update(state, dt) {
+    if (!this.scene) return;
+    const time = state.time;
+    const localIdx = new Map(this.views.map(v => [v.pid, v.i]));
+    const seen = new Set();
+    for (const p of state.players.values()) {
+      seen.add(p.id);
+      let a = this.avatars.get(p.id);
+      if (!a) {
+        a = { obj: makeSoldier(p.team), lastX: p.x, lastZ: p.z, walk: 0, deadT: 0, team: p.team };
+        const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: textSprite(p.name, TEAMS[p.team].css), depthWrite: false, transparent: true }));
+        tag.scale.set(2, 0.5, 1); tag.position.y = 2.35; a.obj.add(tag); a.tag = tag;
+        this.scene.add(a.obj);
+        this.avatars.set(p.id, a);
+        const li = localIdx.get(p.id);
+        if (li != null) a.obj.traverse(o => o.layers.set(1 + li));
+      }
+      const o = a.obj;
+      setSoldierGun(o, wid(p));
+      if (p.alive) {
+        a.deadT = 0;
+        o.visible = true;
+        o.position.set(p.x, p.y, p.z);
+        o.rotation.set(0, p.yaw, 0);
+        const sp = Math.hypot(p.x - a.lastX, p.z - a.lastZ) / Math.max(dt, 1e-3);
+        a.walk += Math.min(sp, 12) * dt * 1.6;
+        const amp = Math.min(1, sp / 6) * 0.7;
+        const u = o.userData;
+        u.legs[0].rotation.x = Math.sin(a.walk) * amp;
+        u.legs[1].rotation.x = -Math.sin(a.walk) * amp;
+        u.arms.rotation.x = p.pitch;
+        u.head.rotation.x = p.pitch * 0.5;
+        u.torso.rotation.z = 0;
+        u.torso.position.y = 0.92 + Math.abs(Math.sin(a.walk)) * 0.04 * amp;
+        u.shield.visible = p.shield > 0;
+        const pw = p.power || {};
+        const powered = pw.damage > time ? 0xff3333 : pw.rapid > time ? 0xffd033 : pw.speed > time ? 0x33ddff : null;
+        u.aura.visible = powered != null;
+        if (powered != null) { u.aura.material.color.setHex(powered); u.aura.rotation.y += dt * 3; }
+        const prot = p.protectUntil > time;
+        u.bodyMat.emissive.setHex(prot ? 0xffffff : 0x000000);
+        u.bodyMat.emissiveIntensity = prot ? 0.25 + 0.2 * Math.sin(time * 20) : 0;
+      } else {
+        a.deadT += dt;
+        const k = Math.min(1, a.deadT / 0.45);
+        o.rotation.x = -k * Math.PI / 2 * 0.95;
+        o.position.y = p.y + k * 0.25;
+        o.visible = a.deadT < 3;
+        o.userData.shield.visible = false; o.userData.aura.visible = false;
+      }
+      a.lastX = p.x; a.lastZ = p.z;
+      if (a.muzzleT > 0) { a.muzzleT -= dt; if (a.muzzleT <= 0 && a.flash) a.flash.visible = false; }
+    }
+    for (const [id, a] of this.avatars) if (!seen.has(id)) { this.scene.remove(a.obj); this.avatars.delete(id); }
+
+    // pickups
+    if (state.pickups && this.pickupMeshes) {
+      state.pickups.forEach((pk, i) => {
+        const m = this.pickupMeshes[i]; if (!m) return;
+        const u = m.userData;
+        u.item.visible = pk.active;
+        u.item.rotation.y = time * 1.5;
+        u.item.position.y = 0.9 + Math.sin(time * 2 + i) * 0.08;
+        u.ring.material.color.setHex(pk.active ? (pk.kind === 'health' ? 0x44ff88 : 0xffc040) : 0x444444);
+      });
+    }
+
+    // effects
+    for (const t of this.tracers) if (t.life > 0) {
+      t.life -= dt; t.m.material.opacity = Math.max(0, t.life / 0.07) * 0.9;
+      if (t.life <= 0) t.m.visible = false;
+    }
+    for (const s of this.sparks) if (s.life > 0) {
+      s.life -= dt; const k = s.life / s.max;
+      s.s.material.opacity = k; s.s.scale.setScalar(s.base * (1.6 - k * 0.6));
+      if (s.life <= 0) s.s.visible = false;
+    }
+
+    // cameras + viewmodels
+    for (const v of this.views) {
+      const p = state.players.get(v.pid);
+      if (!p) continue;
+      this.updateView(v, p, state, dt);
+    }
+  }
+
+  updateView(v, p, state, dt) {
+    const time = state.time;
+    const cam = v.cam;
+    const w = wid(p);
+    if (p.alive) {
+      v.deathT = 0;
+      const eyeY = p.y + EYE_H;
+      if (v.camY == null || Math.abs(v.camY - eyeY) > 1.5) v.camY = eyeY;
+      v.camY += (eyeY - v.camY) * Math.min(1, dt * 18);
+      cam.position.set(p.x, v.camY, p.z);
+      v.camKick *= Math.exp(-dt * 12);
+      cam.rotation.set(p.pitch + v.camKick, p.yaw, 0);
+    } else {
+      v.deathT += dt;
+      const k = Math.min(1, v.deathT / 1.2);
+      cam.position.set(p.x, p.y + EYE_H + k * 3, p.z);
+      const killer = p.killedBy && state.players.get(p.killedBy);
+      if (killer && killer.alive) {
+        const tmp = new THREE.Vector3(killer.x, killer.y + 1.2, killer.z);
+        const m = new THREE.Matrix4().lookAt(cam.position, tmp, new THREE.Vector3(0, 1, 0));
+        const q = new THREE.Quaternion().setFromRotationMatrix(m);
+        cam.quaternion.slerp(q, Math.min(1, dt * 4));
+      } else {
+        cam.rotation.set(-0.5 * k, p.yaw, 0);
+      }
+    }
+    const zoomed = p.alive && p.zoom && WEAPONS[w].zoom;
+    const targetF = zoomed ? WEAPONS[w].zoom : 1;
+    v.zoomF += (targetF - v.zoomF) * Math.min(1, dt * 14);
+    const fov = 75 / v.zoomF;
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+
+    // viewmodel
+    if (v.gunId !== w) {
+      if (v.gun) v.vmRoot.remove(v.gun);
+      v.gun = makeGun(w); v.gun.traverse(o => { o.castShadow = false; });
+      v.gun.scale.setScalar(0.42);
+      v.vmRoot.add(v.gun); v.gunId = w;
+      v.swapT = 0.3;
+    }
+    v.vmRoot.visible = p.alive && v.zoomF < 1.5;
+    const speed = Math.hypot(p.vx || 0, p.vz || 0);
+    v.bobT += dt * (p.onGround ? speed * 1.3 : 0);
+    const bob = Math.min(1, speed / 7);
+    v.kick *= Math.exp(-dt * 14);
+    const ws = p.weapons ? p.weapons[p.cur] : null;
+    const reloading = ws && ws.reloadUntil > time;
+    v.swapT = Math.max(0, (v.swapT || 0) - dt);
+    const dip = (reloading ? 0.18 : 0) + v.swapT * 0.8;
+    v.vmRoot.position.set(0.19 + Math.sin(v.bobT) * 0.01 * bob, -0.16 - Math.abs(Math.cos(v.bobT)) * 0.01 * bob - dip, -0.36 + v.kick * 0.05);
+    v.vmRoot.rotation.set(v.kick * 0.25 + (reloading ? -0.5 : 0), 0, reloading ? 0.4 : 0);
+    if (v.flashT > 0) {
+      v.flashT -= dt;
+      v.flash.visible = v.flashT > 0 && v.vmRoot.visible;
+      const mz = v.gun.userData.muzzle; mz.updateWorldMatrix(true, false);
+      v.flash.position.setFromMatrixPosition(mz.matrixWorld);
+      v.flash.material.rotation = Math.random() * 6;
+    } else v.flash.visible = false;
+  }
+
+  // Called for game events (both host and client).
+  onShot(ev, state) {
+    const shooter = state.players.get(ev.s);
+    const view = this.views.find(v => v.pid === ev.s);
+    let ox = ev.o[0], oy = ev.o[1], oz = ev.o[2];
+    if (view) {
+      const def = WEAPONS[ev.w];
+      view.kick = 1; view.camKick += def ? def.recoil : 0.02; view.flashT = 0.05;
+      // start tracer slightly in front/right of the eye so it reads as coming from the gun
+      const c = view.cam;
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(c.quaternion);
+      ox += fwd.x * 0.8 + right.x * 0.2; oy += fwd.y * 0.8 - 0.15; oz += fwd.z * 0.8 + right.z * 0.2;
+    } else if (shooter) {
+      const a = this.avatars.get(ev.s);
+      if (a && a.obj.userData.gun) {
+        const mz = a.obj.userData.gun.userData.muzzle; mz.updateWorldMatrix(true, false);
+        const wp = new THREE.Vector3().setFromMatrixPosition(mz.matrixWorld);
+        ox = wp.x; oy = wp.y; oz = wp.z;
+        if (!a.flash) {
+          a.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+          a.flash.scale.setScalar(0.6); this.scene.add(a.flash);
+        }
+        a.flash.position.copy(wp); a.flash.visible = true; a.muzzleT = 0.05;
+      }
+    }
+    const pellets = ev.e;
+    const step = pellets.length > 4 ? 2 : 1;
+    for (let i = 0; i < pellets.length; i += step) {
+      const e = pellets[i];
+      this.tracer(ox, oy, oz, e[0], e[1], e[2], ev.w);
+    }
+    for (const e of pellets) {
+      if (e[3] === 1) this.spark(e[0], e[1], e[2], this.sparkTex, 0.35, 0.18);
+      else if (e[3] === 2) this.spark(e[0], e[1], e[2], this.bloodTex, 0.55, 0.3);
+    }
+  }
+
+  tracer(ox, oy, oz, ex, ey, ez, w) {
+    const t = this.tracers[this.trIdx++ % this.tracers.length];
+    const len = Math.hypot(ex - ox, ey - oy, ez - oz);
+    if (len < 0.5) return;
+    t.m.position.set(ox, oy, oz);
+    t.m.lookAt(ex, ey, ez);
+    const thick = w === 'sniper' ? 0.04 : 0.018;
+    t.m.scale.set(thick, thick, len);
+    t.m.material.color.setHex(w === 'sniper' ? 0xbfe8ff : 0xffe9a0);
+    t.m.visible = true; t.life = w === 'sniper' ? 0.25 : 0.07;
+  }
+
+  spark(x, y, z, tex, size, life) {
+    const s = this.sparks[this.spIdx++ % this.sparks.length];
+    s.s.material.map = tex; s.s.position.set(x, y, z); s.base = size; s.s.scale.setScalar(size);
+    s.s.visible = true; s.life = s.max = life;
+  }
+
+  render() {
+    const r = this.r;
+    r.setScissorTest(false);
+    r.clear();
+    if (!this.scene) return;
+    r.setScissorTest(true);
+    for (const v of this.views) {
+      const [x, y, w, h] = v.rect;
+      const px = Math.floor(x * this.w), py = Math.floor(y * this.h), pw = Math.ceil(w * this.w), ph = Math.ceil(h * this.h);
+      r.setViewport(px, py, pw, ph); r.setScissor(px, py, pw, ph);
+      r.render(this.scene, v.cam);
+      if (v.vmRoot.visible) { r.clearDepth(); r.render(v.vmScene, v.vmCam); }
+    }
+    r.setScissorTest(false);
+  }
+
+  // project a world point into a view's normalized screen coords (for HUD hit indicators)
+  viewOf(pid) { return this.views.find(v => v.pid === pid); }
+}
+
+// ------------------------------------------------------------ box geometry with world-space UVs + fake AO
+const FACES = [
+  // normal, u-axis, v-axis, corner function
+  { n: [1, 0, 0], c: (b) => [[b.maxX, b.minY, b.maxZ], [b.maxX, b.minY, b.minZ], [b.maxX, b.maxY, b.minZ], [b.maxX, b.maxY, b.maxZ]], uv: (p) => [-p[2], p[1]] },
+  { n: [-1, 0, 0], c: (b) => [[b.minX, b.minY, b.minZ], [b.minX, b.minY, b.maxZ], [b.minX, b.maxY, b.maxZ], [b.minX, b.maxY, b.minZ]], uv: (p) => [p[2], p[1]] },
+  { n: [0, 1, 0], c: (b) => [[b.minX, b.maxY, b.maxZ], [b.maxX, b.maxY, b.maxZ], [b.maxX, b.maxY, b.minZ], [b.minX, b.maxY, b.minZ]], uv: (p) => [p[0], -p[2]] },
+  { n: [0, -1, 0], c: (b) => [[b.minX, b.minY, b.minZ], [b.maxX, b.minY, b.minZ], [b.maxX, b.minY, b.maxZ], [b.minX, b.minY, b.maxZ]], uv: (p) => [p[0], p[2]] },
+  { n: [0, 0, 1], c: (b) => [[b.minX, b.minY, b.maxZ], [b.maxX, b.minY, b.maxZ], [b.maxX, b.maxY, b.maxZ], [b.minX, b.maxY, b.maxZ]], uv: (p) => [p[0], p[1]] },
+  { n: [0, 0, -1], c: (b) => [[b.maxX, b.minY, b.minZ], [b.minX, b.minY, b.minZ], [b.minX, b.maxY, b.minZ], [b.maxX, b.maxY, b.minZ]], uv: (p) => [-p[0], p[1]] },
+];
+const tmpColor = new THREE.Color();
+
+function skyTexture(th) {
+  const W = 2048, H = 1024;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const css = h => '#' + new THREE.Color(h).getHexString();
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, css(th.skyTop)); g.addColorStop(0.42, css(th.skyBottom)); g.addColorStop(0.5, css(th.fog)); g.addColorStop(1, css(th.fog));
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  if (th.night) {
+    for (let i = 0; i < 1400; i++) {
+      x.fillStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.6})`;
+      x.fillRect(Math.random() * W, Math.random() * H * 0.45, 1, 1);
+    }
+  }
+  // sun / moon: direction -> equirect coords
+  const d = new THREE.Vector3(...th.sunDir).normalize();
+  const u = 0.5 + Math.atan2(d.x, -d.z) / (2 * Math.PI), v = 0.5 - Math.asin(d.y) / Math.PI;
+  const sx = ((u % 1) + 1) % 1 * W, sy = v * H;
+  const sg = x.createRadialGradient(sx, sy, 0, sx, sy, th.night ? 60 : 180);
+  const sc = new THREE.Color(th.sun);
+  const rgb = `${sc.r * 255 | 0},${sc.g * 255 | 0},${sc.b * 255 | 0}`;
+  sg.addColorStop(0, `rgba(255,255,255,1)`); sg.addColorStop(0.06, `rgba(${rgb},0.95)`); sg.addColorStop(0.2, `rgba(${rgb},0.3)`); sg.addColorStop(1, `rgba(${rgb},0)`);
+  x.fillStyle = sg; x.fillRect(0, 0, W, H);
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function addBox(g, b, d) {
+  tmpColor.set(b.tint ?? d.tint);
+  const cr = tmpColor.r, cg = tmpColor.g, cb = tmpColor.b;
+  const local = d.scale === 0;
+  for (const f of FACES) {
+    if (f.n[1] === -1 && b.minY <= -3.9) continue; // bottoms on the ground are never seen
+    const corners = f.c(b);
+    const base = g.pos.length / 3;
+    corners.forEach((p, k) => {
+      g.pos.push(p[0], p[1], p[2]);
+      g.nor.push(f.n[0], f.n[1], f.n[2]);
+      let u, v;
+      if (local) { u = k === 1 || k === 2 ? 1 : 0; v = k >= 2 ? 1 : 0; }
+      else { const t = f.uv(p); u = t[0] / d.scale; v = t[1] / d.scale; }
+      g.uv.push(u, v);
+      // fake ambient occlusion: darken the bottom of vertical faces, slightly darken undersides
+      let ao = 1;
+      if (f.n[1] === 0 && p[1] === b.minY) ao = b.ground ? 0.85 : 0.6;
+      if (f.n[1] === -1) ao = 0.55;
+      if (d.basic) ao = 1;
+      g.col.push(cr * ao, cg * ao, cb * ao);
+    });
+    g.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+}

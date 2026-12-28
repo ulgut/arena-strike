@@ -1,0 +1,334 @@
+// App entry: menus, sessions (solo / split-screen / online), main loop, event → effects/HUD/audio.
+import { Renderer } from './client/render.js';
+import { Input, P1Controller, P2Controller } from './client/input.js';
+import { Hud, scoreboardHTML } from './client/hud.js';
+import { initAudio, sfx, setVolume } from './client/audio.js';
+import { recordMatch, boardRows, clearBoard } from './client/leaderboard.js';
+import { Game } from './sim/game.js';
+import { MAPS, MAP_BY_ID } from './sim/maps.js';
+import { TEAMS } from './sim/constants.js';
+import { Online } from './net/online.js';
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const cfg = Object.assign({ mode: 'solo', mapId: 'foundry', teams: 2, teamSize: 5, diff: 'hard', target: 25, p1team: 0, p2team: 1, soloteam: 0 },
+  JSON.parse(localStorage.getItem('fpsg1.cfg') || '{}'));
+const saveCfg = () => localStorage.setItem('fpsg1.cfg', JSON.stringify(cfg));
+
+let renderer, input, hud, online;
+let session = null;
+let lastT = performance.now();
+
+// ----------------------------------------------------------------------------- app
+export const app = {
+  get renderer() { return renderer; }, get input() { return input; }, get hud() { return hud; },
+  cfg, startSession, endSession, showScreen, handleEvents, showEnd, names,
+};
+
+async function boot() {
+  try {
+    renderer = await Renderer.create($('#game'));
+  } catch (e) {
+    console.error(e);
+    $('#gpu-info').textContent = 'Graphics init failed: ' + e.message + ' — try ?gpu=webgl';
+    return;
+  }
+  input = new Input(renderer.canvas);
+  hud = new Hud($('#hud'));
+  online = new Online(app);
+  $('#gpu-info').textContent = `Graphics backend: ${renderer.backend}`;
+  setupMenu();
+  showcase(cfg.mapId);
+  input.onLockChange = locked => {
+    if (!session) return;
+    if (!locked && session.pausable && !session.state.over) pause(true);
+  };
+  addEventListener('keydown', e => {
+    if (e.code === 'Escape' && session && !session.pausable && !document.pointerLockElement) showPauseOverlay();
+  });
+  requestAnimationFrame(loop);
+}
+
+function names() {
+  return { p1: ($('#name1').value.trim() || 'Player 1').slice(0, 16), p2: ($('#name2').value.trim() || 'Player 2').slice(0, 16) };
+}
+
+// ----------------------------------------------------------------------------- loop
+function loop(t) {
+  const dt = Math.min(0.1, (t - lastT) / 1000);
+  lastT = t;
+  if (session) {
+    session.frame(dt);
+    const st = session.state;
+    renderer.update(st, dt);
+    hud.update(st, dt);
+    const tab = input.k('Tab') && !st.over;
+    if (tab !== hud._tab) { hud._tab = tab; hud.showScoreboard(st, tab); }
+    else if (tab && ((hud._sbT = (hud._sbT || 0) + dt) > 0.5)) { hud._sbT = 0; hud.showScoreboard(st, true); }
+  } else if (showcaseState) {
+    const s = showcaseState, p = s.players.get('__cam');
+    s.time += dt;
+    p.yaw += dt * 0.06;
+    renderer.update(s, dt);
+  }
+  renderer.render();
+  requestAnimationFrame(loop);
+}
+
+// Slow camera orbit around the selected map behind the menu.
+let showcaseState = null;
+function showcase(mapId) {
+  const map = MAP_BY_ID[mapId];
+  renderer.setViews(['__cam']);
+  renderer.loadMap(map);
+  renderer.setPickups([]);
+  showcaseState = {
+    time: 0, pickups: [], teamScores: [0, 0], killTarget: 25,
+    players: new Map([['__cam', { id: '__cam', name: '', team: 0, x: 0, y: 16, z: 0, yaw: 0.6, pitch: -0.32, alive: true, hp: 100, maxHp: 100, shield: 0, power: {}, protectUntil: 0, weapons: [{ id: 'rifle', mag: 30, reloadUntil: 0 }], cur: 0, vx: 0, vz: 0, zoom: false }]]),
+  };
+  renderer.views[0].vmRoot.visible = false;
+  renderer.views[0].gunId = 'none';
+}
+
+// ----------------------------------------------------------------------------- sessions
+function startSession(s) {
+  session = s;
+  showcaseState = null;
+  $('#menu').classList.add('hidden');
+  $('#hud').classList.remove('hidden');
+  input.enabled = true;
+  hud.feed = [];
+  $('#killfeed').innerHTML = '';
+  initAudio();
+  if (s.pausable) pause(true, true);
+  else input.lock();
+}
+
+function endSession(toScreen = 'main') {
+  if (session && session.dispose) session.dispose();
+  session = null;
+  input.enabled = false;
+  input.unlock();
+  $('#hud').classList.add('hidden');
+  $('#clicktoplay').classList.add('hidden');
+  hud.showScoreboard(null, false);
+  showcase(cfg.mapId);
+  showScreen(toScreen);
+}
+
+function pause(on, first = false) {
+  if (!session) return;
+  session.paused = on;
+  $('#clicktoplay').classList.toggle('hidden', !on);
+  $('#ctp-title').textContent = first ? 'Ready?' : 'Paused';
+  $('#ctp-help').innerHTML = session.helpText || '';
+  $('#ctp-resume').textContent = first ? 'Click to play' : 'Resume';
+}
+
+function showPauseOverlay() {
+  $('#clicktoplay').classList.remove('hidden');
+  $('#ctp-title').textContent = 'Menu';
+  $('#ctp-help').innerHTML = 'The match keeps running while you are here (online).';
+  $('#ctp-resume').textContent = 'Back to game';
+}
+
+class LocalSession {
+  constructor(c) {
+    this.pausable = true;
+    const g = this.game = new Game({ mapId: c.mapId, teams: c.teams, killTarget: c.target, botLevel: c.diff });
+    const nm = names();
+    const pads = input.gamepads().length;
+    const humans = c.mode === 'split'
+      ? [{ name: nm.p1, team: Math.min(c.p1team, c.teams - 1), ctrl: new P1Controller(input, pads > 1 ? 1 : -1), label: 'P1 · WASD + mouse' },
+         { name: nm.p2, team: Math.min(c.p2team, c.teams - 1), ctrl: new P2Controller(input, 0), assist: true, label: 'P2 · Arrows / Enter / R-Shift' }]
+      : [{ name: nm.p1, team: Math.min(c.soloteam, c.teams - 1), ctrl: new P1Controller(input, 0), label: '' }];
+    this.locals = humans.map(h => ({ pid: g.addPlayer({ name: h.name, team: h.team, aimAssist: !!h.assist }).id, ctrl: h.ctrl }));
+    g.fillBots(c.teamSize);
+    this.localIds = this.locals.map(l => l.pid);
+    renderer.setViews(this.localIds);
+    renderer.loadMap(g.map);
+    renderer.setPickups(g.pickups);
+    hud.setViews(this.localIds, humans.map(h => h.label));
+    this.helpText = c.mode === 'split'
+      ? '<b>P1</b> (left): WASD + mouse, click = fire, Space = jump<br><b>P2</b> (right): Arrows, Enter = fire, Right Shift = jump, / = switch gun<br>Hold Tab for scoreboard · Esc to pause'
+      : 'WASD move · mouse aim · click fire · right-click scope · Space jump · R reload · Q switch · Tab scoreboard · Esc pause';
+    this.paused = true;
+  }
+  get state() { return this.game; }
+  frame(dt) {
+    if (this.paused) return;
+    const g = this.game;
+    for (const l of this.locals) {
+      const p = g.players.get(l.pid);
+      const inp = l.ctrl.poll(p, dt);
+      p.input = p.alive ? inp : {};
+      if (inp.jump && p.onGround && p.alive) sfxLocal('jump');
+    }
+    g.update(dt);
+    handleEvents(g.drainEvents(), g, this);
+  }
+  isLocal(id) { return this.localIds.includes(id); }
+}
+
+// ----------------------------------------------------------------------------- events → feedback
+function sfxLocal(name) { sfx(name); }
+
+function audioPos(st, x, z, sess) {
+  // distance & pan relative to the nearest local player
+  let best = null, bd = 1e9;
+  for (const id of sess.localIds) {
+    const p = st.players.get(id); if (!p) continue;
+    const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; }
+  }
+  if (!best) return { dist: 0, pan: 0 };
+  const ang = Math.atan2(-(x - best.x), -(z - best.z)) - best.yaw;
+  return { dist: bd, pan: -Math.sin(ang) * 0.8 };
+}
+
+function handleEvents(evs, st, sess) {
+  for (const ev of evs) {
+    switch (ev.type) {
+      case 'shot': {
+        renderer.onShot(ev, st);
+        const local = sess.isLocal(ev.s);
+        sfx('shot', local ? { w: ev.w, dist: 0, pan: 0 } : { w: ev.w, ...audioPos(st, ev.o[0], ev.o[2], sess) });
+        break;
+      }
+      case 'hit': {
+        if (sess.isLocal(ev.a)) { hud.hitmarker(ev.a, ev.h); sfx(ev.h ? 'head' : 'hit'); }
+        if (sess.isLocal(ev.t)) { const p = st.players.get(ev.t); if (p) hud.hurt(ev.t, ev.ax, ev.az, p); sfx('hurt'); }
+        break;
+      }
+      case 'kill': {
+        hud.addKill(st, ev);
+        const v = st.players.get(ev.v);
+        if (sess.isLocal(ev.k) && ev.k !== ev.v && v) { hud.message(ev.k, `<span style="color:#ff6a3d">ELIMINATED</span> ${esc(v.name)}${ev.h ? '<small>HEADSHOT</small>' : ''}`, 1.6); sfx('kill'); }
+        if (sess.isLocal(ev.v)) sfx('death');
+        break;
+      }
+      case 'power':
+        if (sess.isLocal(ev.id)) { hud.message(ev.id, `<span style="color:#ffd27a">${ev.streak} KILL STREAK</span><small>${ev.label}</small>`, 3); sfx('power'); }
+        break;
+      case 'pickup':
+        if (sess.isLocal(ev.id)) { sfx('pickup'); hud.message(ev.id, ev.kind === 'health' ? '<small>+50 HEALTH</small>' : `<small>PICKED UP ${ev.w.toUpperCase()}</small>`, 1.2); }
+        break;
+      case 'over':
+        setTimeout(() => showEnd(st, sess), 2200);
+        for (const id of sess.localIds) hud.message(id, `<span style="color:${TEAMS[ev.winner].css}">${TEAMS[ev.winner].name.toUpperCase()} WINS</span>`, 3);
+        {
+          const mine = sess.localIds.map(id => st.players.get(id)).filter(Boolean);
+          sfx(mine.some(p => p.team === ev.winner) ? 'win' : 'lose');
+        }
+        break;
+    }
+  }
+}
+
+function showEnd(st, sess) {
+  if (session !== sess) return;
+  input.unlock();
+  const standings = [...st.players.values()].map(p => ({ name: p.name, team: p.team, isBot: p.isBot, kills: p.kills, deaths: p.deaths, best: p.bestStreak ?? p.best ?? 0, heads: p.heads || 0, dmg: p.dmg || 0 }));
+  if (!sess.recorded) { sess.recorded = true; recordMatch({ standings, winner: st.winner, mapName: st.map ? st.map.name : '', teamCount: st.teamScores.length, scores: st.teamScores }); }
+  $('#end-title').innerHTML = `<span style="color:${TEAMS[st.winner].css}">${TEAMS[st.winner].name} team wins!</span> <small style="color:#9aa5b5">${st.teamScores.join(' – ')}</small>`;
+  $('#end-board').innerHTML = scoreboardHTML(st);
+  $('#end-again').classList.toggle('hidden', !!sess.isClient);
+  $('#end-again').textContent = sess.isHost ? 'Back to lobby' : 'Play again';
+  $('#menu').classList.remove('hidden');
+  $('#clicktoplay').classList.add('hidden');
+  showScreen('end');
+}
+
+// ----------------------------------------------------------------------------- menu
+function showScreen(name) {
+  $('#menu').classList.remove('hidden');
+  $$('#menu > section').forEach(s => s.classList.toggle('hidden', s.id !== 'scr-' + name));
+  if (name === 'leaderboard') renderBoard();
+}
+
+function seg(id, values, get, set, render) {
+  const el = $(id);
+  if (values) el.innerHTML = values.map(v => `<button data-v="${v[0]}" ${v[2] ? `style="--c:${v[2]}"` : ''}>${v[1]}</button>`).join('');
+  const sync = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(get()) === b.dataset.v));
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) return; set(b.dataset.v); saveCfg(); sync(); render && render(); sfx('click'); };
+  sync();
+  return sync;
+}
+
+function setupMenu() {
+  $('#name1').value = localStorage.getItem('fpsg1.name1') || '';
+  $('#name2').value = localStorage.getItem('fpsg1.name2') || '';
+  $('#name1').oninput = () => localStorage.setItem('fpsg1.name1', $('#name1').value);
+  $('#name2').oninput = () => localStorage.setItem('fpsg1.name2', $('#name2').value);
+  document.body.addEventListener('click', e => {
+    const b = e.target.closest('[data-go]');
+    if (!b) return;
+    initAudio(); sfx('click');
+    if (b.dataset.mode) { cfg.mode = b.dataset.mode; saveCfg(); }
+    if (b.dataset.go === 'setup') openSetup(cfg.mode);
+    else showScreen(b.dataset.go);
+  });
+  // map cards
+  $('#map-cards').innerHTML = MAPS.map(m => `<button class="card" data-map="${m.id}"><b>${m.name}</b><small>${m.desc}</small><br><small>${m.size}×${m.size} m</small></button>`).join('');
+  const syncMaps = () => $$('#map-cards .card').forEach(c => c.classList.toggle('on', c.dataset.map === cfg.mapId));
+  $('#map-cards').onclick = e => { const c = e.target.closest('.card'); if (!c) return; cfg.mapId = c.dataset.map; saveCfg(); syncMaps(); showcase(cfg.mapId); sfx('click'); };
+  syncMaps();
+  const teamVals = () => TEAMS.slice(0, cfg.teams).map((t, i) => [i, t.name, t.css]);
+  const renderTeamSegs = () => {
+    seg('#seg-p1team', teamVals(), () => cfg.p1team, v => cfg.p1team = +v);
+    seg('#seg-p2team', teamVals(), () => cfg.p2team, v => cfg.p2team = +v);
+    seg('#seg-soloteam', teamVals(), () => cfg.soloteam, v => cfg.soloteam = +v);
+  };
+  seg('#seg-teams', null, () => cfg.teams, v => { cfg.teams = +v; for (const k of ['p1team', 'p2team', 'soloteam']) cfg[k] = Math.min(cfg[k], cfg.teams - 1); }, renderTeamSegs);
+  seg('#seg-size', [1, 2, 3, 4, 5, 6, 8].map(n => [n, n]), () => cfg.teamSize, v => cfg.teamSize = +v);
+  seg('#seg-diff', null, () => cfg.diff, v => cfg.diff = v);
+  seg('#seg-target', null, () => cfg.target, v => cfg.target = +v);
+  renderTeamSegs();
+  $('#btn-start').onclick = () => {
+    initAudio();
+    if (cfg.mode === 'host') online.startHostedMatch();
+    else startSession(new LocalSession(cfg));
+  };
+  $('#ctp-resume').onclick = () => {
+    if (!session) return;
+    initAudio();
+    input.lock();
+    if (session.pausable) pause(false);
+    $('#clicktoplay').classList.add('hidden');
+  };
+  $('#ctp-quit').onclick = () => { if (session && session.quit) session.quit(); else endSession('main'); };
+  $('#end-menu').onclick = () => { if (session && session.quit) session.quit(); else endSession('main'); };
+  $('#end-again').onclick = () => {
+    if (session && session.isHost) { session.backToLobby(); return; }
+    const c = { ...cfg };
+    endSession('main');
+    startSession(new LocalSession(c));
+  };
+  $('#lb-clear').onclick = () => { if (confirm('Clear the leaderboard on this computer?')) { clearBoard(); renderBoard(); } };
+  // settings
+  $('#sens').value = input.sens;
+  $('#sens').oninput = e => { input.sens = +e.target.value; localStorage.setItem('fpsg1.sens', input.sens); };
+  $('#vol').value = localStorage.getItem('fpsg1.vol') ?? 0.5;
+  $('#vol').oninput = e => setVolume(+e.target.value);
+  seg('#seg-gpu', null, () => window.__GPU, v => { localStorage.setItem('fpsg1.gpu', v); location.search = ''; });
+}
+
+function openSetup(mode) {
+  cfg.mode = mode; saveCfg();
+  $('#setup-title').textContent = mode === 'split' ? 'Split-screen match' : mode === 'host' ? 'Online match settings' : 'Play vs bots';
+  $('#split-opts').classList.toggle('hidden', mode !== 'split');
+  $('#solo-opts').classList.toggle('hidden', mode !== 'solo');
+  $('#btn-start').textContent = mode === 'host' ? 'Start online match' : 'Start match';
+  showScreen('setup');
+}
+app.openSetup = openSetup;
+
+function renderBoard() {
+  const rows = boardRows();
+  $('#lb-table').innerHTML = rows.length ? `<table class="lb"><tr><th>#</th><th>Player</th><th>Wins</th><th>Games</th><th>Kills</th><th>Deaths</th><th>K/D</th><th>Best streak</th></tr>
+    ${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${r.wins}</td><td>${r.games}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.kd.toFixed(2)}</td><td>${r.best}</td></tr>`).join('')}</table>`
+    : '<p class="fine">No matches recorded yet. Finish a match to get on the board!</p>';
+}
+
+boot();
