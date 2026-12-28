@@ -91,37 +91,40 @@ export function streakReward(g, p, kind) {
   }
 }
 
-function callAirstrike(g, p) {
+function callAirstrike(g, p, aimPoint) {
   const half = g.world.half;
-  // target: where the player is aiming, else their bot target, else nearest enemy
+  // target: the densest cluster of enemies (a jet run should actually hit something); if you're aiming at a spot
+  // with enemies near it, that wins. Fallback: where you aim, else the nearest enemy.
+  const enemies = [...g.players.values()].filter(q => q.alive && q.team !== p.team && !q.ride && !q.drop);
   let tx = null, tz = null;
   const o = eyeOf(p);
   const d = [-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch)];
-  const hit = g.world.raycast(o[0], o[1], o[2], d[0], d[1], d[2], 220);
-  if (hit.hit && hit.t > 8) { tx = o[0] + d[0] * hit.t; tz = o[2] + d[2] * hit.t; }
-  if (tx === null) {
-    let best = 1e9;
-    for (const q of g.players.values()) {
-      if (!q.alive || q.team === p.team) continue;
-      const dd = Math.hypot(q.x - p.x, q.z - p.z);
-      if (dd < best) { best = dd; tx = q.x; tz = q.z; }
-    }
-  }
+  const hit = g.world.raycast(o[0], o[1], o[2], d[0], d[1], d[2], 300);
+  const aim = aimPoint || (hit.hit && hit.t > 10 ? [o[0] + d[0] * hit.t, o[2] + d[2] * hit.t] : null);
+  const near = (x, z) => enemies.filter(q => Math.hypot(q.x - x, q.z - z) < 18).length;
+  if (aim && near(aim[0], aim[1]) > 0) { tx = aim[0]; tz = aim[1]; }
+  else if (enemies.length) {
+    let best = null, bn = -1;
+    for (const q of enemies) { const n = near(q.x, q.z); if (n > bn) { bn = n; best = q; } }
+    const cl = enemies.filter(q => Math.hypot(q.x - best.x, q.z - best.z) < 18);
+    tx = cl.reduce((a, q) => a + q.x, 0) / cl.length; tz = cl.reduce((a, q) => a + q.z, 0) / cl.length;
+  } else if (aim) { tx = aim[0]; tz = aim[1]; }
   if (tx === null) { tx = 0; tz = 0; }
-  let dx = -Math.sin(p.yaw), dz = -Math.cos(p.yaw);
-  const L = half + 70, speed = 75;
+  // fly in from behind the caller toward the target
+  let dx = tx - p.x, dz = tz - p.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+  const L = half + 80, speed = 60;
   const sx = tx - dx * L, sz = tz - dz * L;
-  const t0 = g.time + 1.2;
+  const t0 = g.time + 2.5;
   const tPass = t0 + L / speed;
   const bombs = [];
-  for (let i = 0; i < 7; i++) {
-    const off = (i - 3) * 4.2, lat = (Math.random() - 0.5) * 3;
+  for (let i = 0; i < 10; i++) {
+    const off = (i - 4.5) * 4.5, lat = (Math.random() - 0.5) * 4;
     const bx = Math.max(-half + 2, Math.min(half - 2, tx + dx * off - dz * lat));
     const bz = Math.max(-half + 2, Math.min(half - 2, tz + dz * off + dx * lat));
-    bombs.push({ t: tPass + off / speed + 0.7, x: bx, z: bz, done: false });
+    bombs.push({ t: tPass + off / speed + 0.6, x: bx, z: bz, done: false });
   }
-  g.strikes.push({ id: 'j' + g.entSeq++, owner: p.id, team: p.team, sx, sz, dx, dz, len: L * 2, speed, t0, alt: 38, bombs });
-  g.events.push({ type: 'jet', id: p.id, team: p.team, x: tx, z: tz });
+  g.strikes.push({ id: 'j' + g.entSeq++, owner: p.id, team: p.team, sx, sz, dx, dz, len: L * 2, speed, t0, alt: 26, bombs });
+  g.events.push({ type: 'jet', id: p.id, team: p.team, x: +tx.toFixed(1), z: +tz.toFixed(1), at: +tPass.toFixed(2) });
 }
 
 // ------------------------------------------------------------------ explosions
@@ -211,7 +214,7 @@ export function stepGadgets(g, dt) {
         b.done = true;
         const y = w.groundBelow(b.x, 60, b.z, 0.2);
         g.strikeTeam = s.team;
-        explode(g, b.x, y + 0.3, b.z, 7.5, 160, g.players.has(s.owner) ? s.owner : null, 'airstrike');
+        explode(g, b.x, y + 0.3, b.z, 8.5, 175, g.players.has(s.owner) ? s.owner : null, 'airstrike');
         g.strikeTeam = undefined;
       }
     }

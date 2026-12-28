@@ -272,7 +272,7 @@ export function makeJet(team) {
   const glow = new THREE.Mesh(new THREE.CircleGeometry(0.6, 16), new THREE.MeshBasicMaterial({ color: 0xffaa55, toneMapped: false }));
   glow.position.set(0, 0, 5.52); g.add(glow);
   mergeChildren(g);
-  g.scale.setScalar(1.3);
+  g.scale.setScalar(1.9);
   return g;
 }
 

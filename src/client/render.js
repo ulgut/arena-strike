@@ -791,7 +791,13 @@ export class Renderer {
       if (kind === 'g') u.led.visible = Math.sin(t * 20) > 0;
       if (kind === 'c') u.led.visible = Math.sin(t * 6) > 0;
       if (kind === 'd') { for (const r of u.rotors) r.rotation.y += dt * 40; }
-      if (kind === 'j') { o.rotation.z = Math.sin(t * 1.5) * 0.08; }
+      if (kind === 'j') {
+        o.rotation.z = Math.sin(t * 1.5) * 0.08;
+        // vapour trail behind the jet
+        m.trailT = (m.trailT || 0) - dt;
+        if (m.trailT <= 0) { m.trailT = 0.03; const bx = Math.sin(o.rotation.y) * 9, bz = Math.cos(o.rotation.y) * 9; this.spark(o.position.x + bx, o.position.y, o.position.z + bz, this.smokeTex, 2.2, 1.6); }
+        const near = this.audioAt(o.position.x, o.position.z, state); if (near.dist < 40) this.shake = Math.max(this.shake, 0.35);
+      }
       if ((kind === 'J' || kind === 'T' || kind === 'B') && u.turret) {
         let tdy = (e[7] || 0) - u.turret.rotation.y; tdy = Math.atan2(Math.sin(tdy), Math.cos(tdy)); u.turret.rotation.y += tdy * Math.min(1, dt * 5);
         if (kind === 'B') { o.rotation.z = Math.sin(t * 2.3) * 0.04; o.rotation.x = Math.sin(t * 1.7) * 0.03; o.position.y += Math.sin(t * 2) * 0.004; }

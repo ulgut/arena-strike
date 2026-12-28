@@ -305,7 +305,7 @@ function handleEvents(evs, st, sess) {
       case 'medkit': if (sess.isLocal(ev.id)) { sfx('pickup'); hud.message(ev.id, '<small>➕ MEDKIT — healing</small>', 1.2); } break;
       case 'throw': { const p = st.players.get(ev.id); if (p) sfx('throw', renderer.audioAt(p.x, p.z, st)); break; }
       case 'camera': if (sess.isLocal(ev.id)) { sfx('beep'); hud.message(ev.id, '<small>📷 CAMERA PLACED — spotted enemies show on your team\'s minimap</small>', 2); } break;
-      case 'jet': for (const id of sess.localIds) { const me = st.players.get(id); if (me && me.team === ev.team) hud.message(id, '<span style="color:#ffd27a">✈ AIRSTRIKE INBOUND</span>', 2.5); } break;
+      case 'jet': for (const id of sess.localIds) { const me = st.players.get(id); if (me && me.team === ev.team) { hud.message(id, '<span style="color:#ffd27a">✈ AIRSTRIKE INBOUND</span><small>jet run on the marked enemy position</small>', 3); hud.pings.push({ x: ev.x, z: ev.z, team: ev.team, icon: '✈', until: performance.now() + 9000 }); } } break;
       case 'nuke': for (const id of sess.localIds) hud.message(id, `<span style="color:${TEAMS[ev.team].css}">☢ ${TEAMS[ev.team].name.toUpperCase()} LAUNCHED A NUKE</span><small>10 seconds…</small>`, 3); break;
       case 'nukeboom': {
         renderer.nukeFlash(); sfx('nuke');
