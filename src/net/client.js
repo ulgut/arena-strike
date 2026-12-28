@@ -5,7 +5,7 @@ import { MAP_BY_ID } from '../sim/maps.js';
 import { makePickups } from '../sim/game.js';
 import { movePlayer } from '../sim/movement.js';
 import { WEAPONS, defaultLoadout, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
-import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP } from '../sim/constants.js';
+import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP, SPRINT_SPEED } from '../sim/constants.js';
 import { dropStep, DROP_CODE, DROP_NAME } from '../sim/drop.js';
 import { P1Controller, HELP, insertionPref, latch } from '../client/input.js';
 import { measure, samplePath, driveStep, SPEC } from '../sim/vehicles.js';
@@ -96,7 +96,7 @@ export class ClientSession {
         if (!alive && me.alive) me.alive = false;
         continue;
       }
-      p.alive = !!alive; p.wid = w; p.dual = !!(flags & 128); p.drop = DROP_NAME[(flags >> 11) & 7] || null; p.riding = !!(flags & 1024);
+      p.alive = !!alive; p.wid = w; p.dual = !!(flags & 128); p.drop = DROP_NAME[(flags >> 11) & 7] || null; p.riding = !!(flags & 1024); p.sprint = !!(flags & 16384);
       p.zoom = !!(flags & 1); p.onGround = !!(flags & 2); p.crouch = !!(flags & 4);
       const t = this.time;
       p.protectUntil = flags & 8 ? t + 1 : 0;
@@ -105,7 +105,7 @@ export class ClientSession {
     if (m.me) {
       me.power = { speed: m.me.pw[0], damage: m.me.pw[1], rapid: m.me.pw[2] };
       me.respawnAt = m.me.ra; me.killedBy = m.me.kb; me.protectUntil = m.me.pu;
-      [me.gren, me.grenRegen, me.camCd] = m.me.gd || [0, 0, 0];
+      [me.gren, me.grenRegen, me.camCd, me.xrayUntil, me.xrayCd] = m.me.gd || [0, 0, 0, 0, 0];
       this.rv = new Set(m.me.rv || []);
       me.dual = !!m.me.du;
     }
@@ -184,7 +184,8 @@ export class ClientSession {
     if (me.alive && !this.over) {
       // substep movement for stable collisions
       const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
-      const speedMul = (me.power.speed > t ? 1.4 : 1) * (inp.zoom ? 0.7 : 1);
+      me.sprint = !!inp.sprint && (inp.fwd || 0) > 0.5 && !inp.zoom && !inp.fire && !me.crouch && me.onGround;
+      const speedMul = (me.power.speed > t ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (me.sprint ? SPRINT_SPEED : 1);
       let canShoot = true;
       if (me.drop) {
         canShoot = dropStep(this.world, me, inp, t, dt, me.heli, speedMul);
@@ -209,6 +210,7 @@ export class ClientSession {
       const d = aim.map(v => +v.toFixed(4));
       if (inp.gren) this.link.send({ t: 'g', k: 'gren', d });
       if (inp.cam) this.link.send({ t: 'g', k: 'cam', d });
+      if (inp.xray) this.link.send({ t: 'g', k: 'xray', d });
     } else { me.vx = me.vz = 0; me.zoom = false; }
     if (inp.cmd) this.link.send({ t: 'cmd', c: inp.cmd, d: forwardFrom(me.yaw, me.pitch) });
     if (inp.emote) this.link.send({ t: 'emote', e: inp.emote });

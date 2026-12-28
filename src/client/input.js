@@ -5,10 +5,10 @@ import { INSERTIONS } from '../sim/vehicles.js';
 
 export function insertionPref() { const v = localStorage.getItem('fpsg1.ins'); return INSERTIONS.some(i => i.id === v) ? v : 'heli'; }
 
-export const HELP = 'In vehicles: W/S drive · A/D steer · click fire · F bail out. On foot: WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift/C crouch · R reload · Q switch · G grenade · V camera · hold T commands · hold B emotes · Tab scores';
+export const HELP = 'In vehicles: W/S drive · A/D steer · click fire · F bail out. On foot: WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift sprint · C/Ctrl crouch · R reload · Q switch · G grenade · V camera · X x-ray · hold T commands · hold B emotes · Tab scores';
 
 
-const GAME_KEYS = new Set(['KeyG', 'KeyV', 'KeyT', 'KeyB', 'KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
+const GAME_KEYS = new Set(['ControlLeft', 'KeyX', 'KeyG', 'KeyV', 'KeyT', 'KeyB', 'KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'ShiftRight', 'Slash', 'Period', 'Comma', 'Numpad0', 'NumpadEnter', 'ControlRight', 'Quote', 'Semicolon']);
 
 export class Input {
@@ -83,7 +83,7 @@ export function aimMode() {
 
 // One-shot actions survive until a simulation tick consumes them (frames can run with zero ticks).
 export function latch(prev, inp) {
-  if (prev) for (const k of ['gren', 'cam', 'cmd', 'emote', 'chute', 'reload']) if (prev[k] && !inp[k]) inp[k] = prev[k];
+  if (prev) for (const k of ['gren', 'cam', 'xray', 'cmd', 'emote', 'chute', 'reload']) if (prev[k] && !inp[k]) inp[k] = prev[k];
   return inp;
 }
 
@@ -169,18 +169,20 @@ export class P1Controller {
       if (I.k('Digit2') && p.cur !== 1) inp.swap = true;
       inp.gren = I.tap('KeyG');
       inp.cam = I.tap('KeyV');
+      inp.xray = I.tap('KeyX');
       if (T) {
         inp.fwd = Math.max(-1, Math.min(1, inp.fwd - T.move.y)); inp.strafe = Math.max(-1, Math.min(1, inp.strafe + T.move.x));
         const tj = T.tap('jump');
         inp.fire = inp.fire || T.held.fire; inp.jump = inp.jump || tj;
         if (tj && p.drop === 'free') inp.chute = true; inp.reload = inp.reload || T.tap('reload');
-        inp.swap = inp.swap || T.tap('swap'); inp.gren = inp.gren || T.tap('gren'); inp.cam = inp.cam || T.tap('cam');
+        inp.swap = inp.swap || T.tap('swap'); inp.gren = inp.gren || T.tap('gren'); inp.cam = inp.cam || T.tap('cam'); inp.xray = inp.xray || T.tap('xray');
         inp.bail = inp.bail || T.tap('bail');
       }
     }
     if (!p.alive) for (let i = 0; i < INSERTIONS.length; i++) if (I.tap('Digit' + (i + 1))) { inp.ins = INSERTIONS[i].id; localStorage.setItem('fpsg1.ins', inp.ins); }
     inp.zoom = this.ads;
-    inp.crouch = this.crouchT || I.k('ShiftLeft') || !!(T && T.crouch);
+    inp.crouch = this.crouchT || I.k('ControlLeft') || !!(T && T.crouch);
+    inp.sprint = I.k('ShiftLeft') || !!(T && T.move.y < -0.92);
     if (T && !p.alive) { for (const it of INSERTIONS) if (T.tap('ins:' + it.id)) { inp.ins = it.id; localStorage.setItem('fpsg1.ins', it.id); } }
     I.mouse.wheel = 0;
     I.tap('Mouse0');

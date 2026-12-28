@@ -29,6 +29,17 @@ export function interp(p, alpha) {
 
 export const isMobile = () => matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
+// X-ray silhouette: simple body shape that ignores depth so it shows through walls.
+function makeGhost(team) {
+  const m = new THREE.MeshBasicMaterial({ color: TEAMS[team].color, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false, toneMapped: false });
+  const g = new THREE.Group();
+  for (const [w, h, d, y] of [[0.5, 0.9, 0.3, 0.45], [0.6, 0.7, 0.38, 1.25], [0.34, 0.34, 0.34, 1.75]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.y = y; b.renderOrder = 999; g.add(b);
+  }
+  g.visible = false; g.material = m;
+  return g;
+}
+
 export const wid = p => p.wid || (p.weapons && p.weapons[p.cur] && p.weapons[p.cur].id) || 'rifle';
 
 export class Renderer {
@@ -309,6 +320,7 @@ export class Renderer {
         this.avatars.set(p.id, a);
         const li = localIdx.get(p.id);
         if (li != null) { a.layer = 1 + li; a.obj.traverse(o => o.layers.set(a.layer)); }
+        a.ghost = makeGhost(p.team); this.scene.add(a.ghost);
       }
       const o = a.obj;
       if (setSoldierGun(o, wid(p)) && a.layer != null) o.userData.gun.traverse(x => x.layers.set(a.layer));
@@ -386,7 +398,16 @@ export class Renderer {
       a.lastX = p.x; a.lastZ = p.z;
       if (a.muzzleT > 0) { a.muzzleT -= dt; if (a.muzzleT <= 0 && a.flash) a.flash.visible = false; }
     }
-    for (const [id, a] of this.avatars) if (!seen.has(id)) { this.scene.remove(a.obj); this.avatars.delete(id); }
+    for (const [id, a] of this.avatars) if (!seen.has(id)) { this.scene.remove(a.obj); if (a.ghost) this.scene.remove(a.ghost); this.avatars.delete(id); }
+    // x-ray: enemies glow through walls while the local player's x-ray is running
+    const viewer = this.views[0] && state.players.get(this.views[0].pid);
+    const xray = !!(viewer && viewer.alive && viewer.xrayUntil > time);
+    for (const [id, a] of this.avatars) {
+      const p = state.players.get(id);
+      const on = xray && p && p.alive && p.team !== viewer.team && Math.hypot(p.x - viewer.x, p.z - viewer.z) < 70 && p.drop !== 'heli';
+      a.ghost.visible = !!on;
+      if (on) { a.ghost.position.copy(a.obj.position); a.ghost.rotation.y = a.obj.rotation.y; a.ghost.scale.y = p.crouch ? 0.7 : 1; a.ghost.children[0].material.opacity = 0.45 + 0.2 * Math.sin(time * 8); }
+    }
 
     // pickups
     if (state.pickups && this.pickupMeshes) {
@@ -459,9 +480,7 @@ export class Renderer {
       }
       v.camKick *= Math.exp(-dt * 12);
       const sh = this.shake * 0.03 + (p.drop === 'heli' ? 0.004 : 0);
-      // backflip out of the helicopter
-      const flip = p.drop === 'exit' ? Math.min(1, (time - (p.dropT ?? time)) / 0.7) * Math.PI * 2 : 0;
-      cam.rotation.set(p.pitch + v.camKick + flip + (Math.random() - 0.5) * sh, p.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+      cam.rotation.set(p.pitch + v.camKick + (Math.random() - 0.5) * sh, p.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
     } else {
       v.deathT += dt;
       const k = Math.min(1, v.deathT / 1.2);
@@ -532,6 +551,7 @@ export class Renderer {
         }
       }
     }
+    v.spr = (v.spr || 0) + ((p.sprint && p.alive ? 1 : 0) - (v.spr || 0)) * Math.min(1, dt * 10);
     const ads = v.ads;
     const sightY = (u.sightY || 0.06) * 0.42;
     const bx = 0.19 * (1 - ads), by = -0.16 * (1 - ads) - sightY * ads, bz = -0.36 - 0.03 * ads;
@@ -539,7 +559,8 @@ export class Renderer {
       bx + Math.sin(v.bobT) * 0.01 * bob + env * 0.03,
       by - Math.abs(Math.cos(v.bobT)) * 0.01 * bob - v.swapT * 0.6 - env * 0.05,
       bz + v.kick * (0.05 - ads * 0.02));
-    v.vmRoot.rotation.set(v.kick * (0.25 - ads * 0.15) + env * 0.35, env * 0.25, env * 0.55);
+    v.vmRoot.rotation.set(v.kick * (0.25 - ads * 0.15) + env * 0.35 - v.spr * 0.45, env * 0.25 + v.spr * 0.6, env * 0.55 + v.spr * 0.25);
+    v.vmRoot.position.y -= v.spr * 0.05;
     if (v.flashT > 0) {
       v.flashT -= dt;
       v.flash.visible = v.flashT > 0 && v.vmRoot.visible;

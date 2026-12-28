@@ -1,7 +1,7 @@
 // Authoritative game simulation. Runs in the host's browser (or locally for solo play).
 import {
   TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
-  MAX_HP, DEFAULT_KILL_TARGET, DROP_TOWARD_CENTER, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
+  MAX_HP, DEFAULT_KILL_TARGET, DROP_TOWARD_CENTER, SPRINT_SPEED, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
 } from './constants.js';
 import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
 import { World, rayAABB } from './world.js';
@@ -129,7 +129,9 @@ export class Game {
       }
       if (p.ctrl === 'local' || p.ctrl === 'bot') {
         const inp = p.input;
-        const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (this.inWater(p) ? 0.72 : 1);
+        // sprint: forward only, not while aiming/firing/crouched
+        p.sprint = !!inp.sprint && (inp.fwd || 0) > 0.5 && !inp.zoom && !inp.fire && !p.crouch && p.onGround;
+        const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (this.inWater(p) ? 0.72 : 1) * (p.sprint ? SPRINT_SPEED : 1);
         let canShoot = !p.ride;
         if (p.ride && p.ride.phase === 'drive' && inp.fire && !this.over) {
           const v = this.vehicles.find(x => x.id === p.ride.id);
@@ -150,6 +152,7 @@ export class Game {
           // gadget taps are latched until a tick consumes them
           if (inp.gren) { useGadget(this, p, 'gren', inp.throwDir || aim); inp.gren = false; }
           if (inp.cam) { useGadget(this, p, 'cam', forwardFrom(p.yaw, p.pitch)); inp.cam = false; }
+          if (inp.xray) { useGadget(this, p, 'xray'); inp.xray = false; }
           if (inp.cmd) { this.command(p, inp.cmd, forwardFrom(p.yaw, p.pitch)); inp.cmd = null; }
           if (inp.emote) { this.emote(p, inp.emote); inp.emote = null; }
         }
@@ -497,7 +500,7 @@ export class Game {
     const p = this.players.get(id);
     if (!p || !Array.isArray(m.d)) return;
     const l = Math.hypot(m.d[0], m.d[1], m.d[2]) || 1;
-    useGadget(this, p, m.k === 'cam' ? 'cam' : 'gren', [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
+    useGadget(this, p, ['cam', 'xray'].includes(m.k) ? m.k : 'gren', [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
   }
 
   drainEvents() { const e = this.events; this.events = []; return e; }

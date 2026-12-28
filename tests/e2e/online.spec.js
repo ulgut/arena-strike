@@ -1,15 +1,15 @@
 import { test, expect } from '@playwright/test';
 import { boot, GPU, RENDER_Q } from './helpers.js';
 
-test('online: join link -> host clicks it -> reply link -> joiner clicks it -> match with replicated movement + shooting', async ({ browser }) => {
+for (const variant of ['chrome-to-chrome', 'joiner ignores derived ICE credentials']) test(`online (${variant}): join link -> host clicks it -> reply link -> joiner clicks it -> match with replicated movement + shooting`, async ({ browser }) => {
   const hctx = await browser.newContext(), cctx = await browser.newContext();
   const host = await hctx.newPage(), cli = await cctx.newPage();
-  await boot(host, { name: 'Hosty' }); await boot(cli, { name: 'Joiner' });
+  await boot(host, { name: 'Hosty' }); await boot(cli, { name: 'Joiner', noderive: variant !== 'chrome-to-chrome' });
   await host.locator('[data-go="online"]').first().click(); await host.locator('#btn-host').click();
   await cli.locator('[data-go="online"]').first().click(); await cli.locator('#btn-make-join').click();
   await expect(cli.locator('#join-code-out')).toHaveValue(/#j=/);
   const joinLink = await cli.locator('#join-code-out').inputValue();
-  expect(joinLink.length).toBeLessThan(220);
+  expect(joinLink.length).toBeLessThan(260);
   // host "clicks" the link: new tab in the host's browser delivers it to the open lobby
   const h2 = await hctx.newPage(); await h2.goto(joinLink.replace(/^https?:\/\/[^/]+/, '').replace('/#', `/?gpu=${GPU}${RENDER_Q}#`));
   await expect(host.locator('#lobby-invite .inv-reply')).toHaveValue(/#r=/, { timeout: 90_000 });

@@ -6,6 +6,7 @@ import { heliPos } from './drop.js';
 
 export const GREN_MAX = 2, GREN_REGEN = 14, GREN_FUSE = 2.0, GREN_SPEED = 17;
 export const CAM_COOLDOWN = 18, CAM_RANGE = 45, CAM_HALF_FOV = 1.1;
+export const XRAY_TIME = 6, XRAY_COOLDOWN = 25, XRAY_RANGE = 70;
 export const KILL_NAMES = { grenade: 'Grenade', drone: 'Attack Drone', airstrike: 'Airstrike', nuke: '☢ NUKE' };
 const G = 24;
 
@@ -16,7 +17,7 @@ export function initGadgets(g) {
   g.entSeq = 1; g.revealT = 0;
 }
 
-export function resetPlayerGadgets(p) { p.gren = GREN_MAX; p.grenRegen = 0; p.camCd = 0; p.grenCd = 0; }
+export function resetPlayerGadgets(p) { p.gren = GREN_MAX; p.grenRegen = 0; p.camCd = 0; p.grenCd = 0; p.xrayUntil = 0; p.xrayCd = p.xrayCd || 0; }
 
 const eyeOf = p => [p.x, p.y + (p.crouch ? CROUCH_EYE : EYE_H), p.z];
 
@@ -35,6 +36,12 @@ export function useGadget(g, p, kind, dir, origin) {
       vx: dir[0] * GREN_SPEED + (p.vx || 0) * 0.5, vy: (dir[1] + up) * GREN_SPEED, vz: dir[2] * GREN_SPEED + (p.vz || 0) * 0.5,
       fuse: now + GREN_FUSE });
     g.events.push({ type: 'throw', id: p.id });
+    return true;
+  }
+  if (kind === 'xray') {
+    if (now < (p.xrayCd || 0)) return false;
+    p.xrayUntil = now + XRAY_TIME; p.xrayCd = now + XRAY_COOLDOWN;
+    g.events.push({ type: 'xray', id: p.id });
     return true;
   }
   if (kind === 'cam') {

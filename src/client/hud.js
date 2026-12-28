@@ -231,9 +231,12 @@ export class Hud {
         set(v, 'death', v.death, `<div class="big">ELIMINATED</div>${killer ? `<div>by <span style="color:${TEAMS[killer.team].css}">${esc(killer.name)}</span></div>` : ''}<div class="rs">${state.over ? '' : 'Redeploying in ' + t.toFixed(1)}</div>${state.over ? '' : picker}`);
         v.death.classList.remove('hidden');
       } else v.death.classList.add('hidden');
+      const xrOn = !!(p.alive && p.xrayUntil > state.time), xrLeft = Math.max(0, (p.xrayCd || 0) - state.time);
       const gr = p.gren ?? 0, camLeft = Math.max(0, (p.camCd || 0) - state.time), grenLeft = p.grenRegen ? Math.max(0, p.grenRegen - state.time) : 0;
       set(v, 'gadgets', v.gadgets, `<span title="Frag grenade">💣 ${'●'.repeat(gr)}${'○'.repeat(Math.max(0, GREN_MAX - gr))}${gr < GREN_MAX && grenLeft ? ` <small>${Math.ceil(grenLeft)}s</small>` : ''} <kbd>G</kbd></span>
-        <span title="Security camera">📷 ${camLeft > 0 ? `<small>${Math.ceil(camLeft)}s</small>` : 'ready'} <kbd>V</kbd></span>${p.dual ? '<span class="dualtag">DUAL WIELD</span>' : ''}`);
+        <span title="Security camera">📷 ${camLeft > 0 ? `<small>${Math.ceil(camLeft)}s</small>` : 'ready'} <kbd>V</kbd></span>
+        <span title="X-ray">👁 ${xrOn ? `<b class="xron">${Math.ceil(p.xrayUntil - state.time)}s</b>` : xrLeft > 0 ? `<small>${Math.ceil(xrLeft)}s</small>` : 'ready'} <kbd>X</kbd></span>${p.dual ? '<span class="dualtag">DUAL WIELD</span>' : ''}`);
+      v.el.classList.toggle('xray', xrOn);
       v.mmT -= dt;
       if (v.mmT <= 0) { v.mmT = 1 / 20; this.drawMinimap(v, p, state); }
       // timers

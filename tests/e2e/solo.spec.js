@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { boot, startSolo, me, until, land, recordEvents, events } from './helpers.js';
 
-test('helicopter insertion: cabin -> ramp/backflip -> skydive -> SPACE pulls chute -> land', async ({ page }) => {
+test('helicopter insertion: cabin -> ramp/jump off -> skydive -> SPACE pulls chute -> land', async ({ page }) => {
   const errors = await boot(page, { ins: 'heli' });
   await startSolo(page);
   await until(page, s => s.drop === 'heli');

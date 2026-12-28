@@ -29,6 +29,47 @@ function rtcConfig() {
   return { iceServers };
 }
 
+// ---------------------------------------------------------------- live network debug log
+// Everything about each connection attempt is recorded here (shown in the Online/Lobby "debug" panel).
+export const netlog = [];
+const t0 = performance.now();
+export function nlog(...a) {
+  const line = `[${((performance.now() - t0) / 1000).toFixed(2)}s] ` + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ');
+  netlog.push(line); if (netlog.length > 600) netlog.shift();
+  console.debug('[net]', line);
+  for (const fn of netlogListeners) fn();
+}
+export const netlogListeners = new Set();
+nlog('browser:', navigator.userAgent);
+nlog('secure context:', String(window.isSecureContext), '| STUN:', JSON.stringify(rtcConfig().iceServers));
+
+const candSummary = c => c ? `${c.type || '?'} ${c.protocol || ''} ${c.address || c.ip || '?'}:${c.port || '?'}${c.relatedAddress ? ' (rel ' + c.relatedAddress + ')' : ''}` : '?';
+
+// Attach state/candidate/error logging to a peer connection.
+function instrument(pc, label) {
+  pc.addEventListener('icegatheringstatechange', () => nlog(label, 'ICE gathering:', pc.iceGatheringState));
+  pc.addEventListener('iceconnectionstatechange', () => { nlog(label, 'ICE connection:', pc.iceConnectionState); if (['failed', 'disconnected'].includes(pc.iceConnectionState)) dumpStats(pc, label); });
+  pc.addEventListener('connectionstatechange', () => nlog(label, 'peer connection:', pc.connectionState));
+  pc.addEventListener('signalingstatechange', () => nlog(label, 'signaling:', pc.signalingState));
+  pc.addEventListener('icecandidate', e => nlog(label, 'local candidate:', e.candidate ? candSummary(e.candidate) : '(end of candidates)'));
+  pc.addEventListener('icecandidateerror', e => nlog(label, 'candidate ERROR:', `${e.url || ''} code=${e.errorCode} ${e.errorText || ''} ${e.address || ''}:${e.port || ''}`));
+  try { const sctp = () => pc.sctp && pc.sctp.transport; pc.addEventListener('connectionstatechange', () => { const t = sctp(); if (t && !t._logged) { t._logged = true; t.addEventListener('statechange', () => nlog(label, 'DTLS:', t.state)); } }); } catch { /* old browsers */ }
+  const iv = setInterval(() => { if (pc.connectionState === 'closed') { clearInterval(iv); return; } if (pc.iceConnectionState === 'checking') dumpStats(pc, label, true); }, 4000);
+}
+
+export async function dumpStats(pc, label, brief = false) {
+  try {
+    const stats = await pc.getStats();
+    const pairs = [];
+    stats.forEach(s => {
+      if (s.type !== 'candidate-pair') return;
+      const l = stats.get(s.localCandidateId), r = stats.get(s.remoteCandidateId);
+      pairs.push(`${s.state}${s.nominated ? '*' : ''} ${candSummary(l && { type: l.candidateType, protocol: l.protocol, address: l.address, port: l.port })} -> ${candSummary(r && { type: r.candidateType, protocol: r.protocol, address: r.address, port: r.port })} req=${s.requestsSent || 0}/resp=${s.responsesReceived || 0} rtt=${s.currentRoundTripTime ?? '-'}`);
+    });
+    nlog(label, brief ? 'pairs (checking):' : 'CANDIDATE PAIRS:', pairs.length ? '\n    ' + pairs.join('\n    ') : '(none — no route was even attempted)');
+  } catch (e) { nlog(label, 'getStats failed', String(e)); }
+}
+
 // ---------------------------------------------------------------- Link (one peer connection)
 export class Link {
   constructor(pc) {
@@ -40,7 +81,7 @@ export class Link {
     this.r.onmessage = e => this._recv(e.data);
     this.u.onmessage = e => this._recv(e.data);
     this.r.onclose = () => this._closed();
-    this.opened = new Promise(res => { this.r.onopen = () => res(this); });
+    this.opened = new Promise(res => { this.r.onopen = () => { nlog('data channel OPEN — connected!'); res(this); }; });
     pc.addEventListener('connectionstatechange', () => {
       if (['failed', 'closed'].includes(pc.connectionState)) this._closed();
     });
@@ -118,9 +159,16 @@ function mungeCreds(sdp) {
   const c = deriveCreds(fpOf(sdp));
   return sdp.replace(/a=ice-ufrag:\S+/g, 'a=ice-ufrag:' + c.ufrag).replace(/a=ice-pwd:\S+/g, 'a=ice-pwd:' + c.pwd);
 }
+// Returns true only if the browser is REALLY using the fingerprint-derived ICE credentials. Some browsers
+// accept the rewritten SDP but keep their own credentials; then the real ones must go into the code.
 async function setLocalShort(pc, desc) {
-  try { await pc.setLocalDescription({ type: desc.type, sdp: mungeCreds(desc.sdp) }); return true; }
+  const want = deriveCreds(fpOf(desc.sdp));
+  // debug: behave like a browser that ignores rewritten ICE credentials (used by the e2e suite)
+  if (localStorage.getItem('fpsg1.noderive')) { await pc.setLocalDescription(desc); return false; }
+  try { await pc.setLocalDescription({ type: desc.type, sdp: mungeCreds(desc.sdp) }); }
   catch { await pc.setLocalDescription(desc); return false; }
+  const got = pc.localDescription.sdp;
+  return got.includes('a=ice-ufrag:' + want.ufrag) && got.includes('a=ice-pwd:' + want.pwd);
 }
 
 function pickCandidates(sdp) {
@@ -171,6 +219,12 @@ function ip6Bytes(addr) {
 }
 
 function decodeDesc(b) {
+  const r = decodeDescInner(b);
+  nlog('decoded', r.kind, 'code: flags=' + b[0].toString(2).padStart(8, '0'), '\n    ' + r.sdp.split('\r\n').filter(l => /^a=(candidate|ice-ufrag|ice-pwd|setup|fingerprint)/.test(l)).join('\n    '));
+  return r;
+}
+
+function decodeDescInner(b) {
   const o = { i: 1 }, flags = b[0];
   let ufrag, pwd;
   if (flags & F.CREDS) { ufrag = unpackIceStr(b, o); pwd = unpackIceStr(b, o); }
@@ -221,17 +275,22 @@ export function codeLink(kind, code) {
 // ---------------------------------------------------------------- manual signaling API
 /** Joiner step 1: create a JOIN code. Returns { code, link, finish(replyCodeOrLink) -> Promise<Link>, cancel() } */
 export async function createJoinCode(name) {
+  nlog('=== JOINER: creating join code');
   const pc = new RTCPeerConnection(rtcConfig());
+  instrument(pc, 'joiner');
   const link = new Link(pc);
   const derived = await setLocalShort(pc, await pc.createOffer());
+  nlog('joiner: derived ICE credentials accepted by this browser:', String(derived));
   await waitIce(pc);
   const code = b64u(encodeDesc(pc.localDescription.sdp, false, derived));
+  nlog('joiner: join code', code.length + ' chars');
   void name;
   return {
     code, link: codeLink('join', code),
     async finish(reply) {
       const a = decodeCode(reply);
       if (a.kind !== 'reply') throw new Error('That is a JOIN code — you need the REPLY from the host.');
+      nlog('joiner: applying reply code');
       await pc.setRemoteDescription({ type: 'answer', sdp: a.sdp });
       return Promise.race([link.opened, new Promise((_, rej) => {
         const fail = () => rej(new Error(diagnose(pc.localDescription.sdp, a.sdp, pc)));
@@ -260,12 +319,16 @@ function diagnose(localSdp, remoteSdp, pc) {
 export async function acceptJoinCode(joinCodeOrLink) {
   const o = decodeCode(joinCodeOrLink);
   if (o.kind !== 'join') throw new Error('That is a REPLY code — the host needs your friend\'s JOIN link.');
+  nlog('=== HOST: accepting a join code');
   const pc = new RTCPeerConnection(rtcConfig());
+  instrument(pc, 'host');
   const link = new Link(pc);
   await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp });
   const derived = await setLocalShort(pc, await pc.createAnswer());
+  nlog('host: derived ICE credentials accepted by this browser:', String(derived));
   await waitIce(pc);
   const code = b64u(encodeDesc(pc.localDescription.sdp, true, derived));
+  nlog('host: reply code', code.length + ' chars');
   const conn = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 15 * 60000))]);
   return { name: '', code, link: codeLink('reply', code), conn };
 }

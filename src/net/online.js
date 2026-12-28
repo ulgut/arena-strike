@@ -1,5 +1,5 @@
 // Online UI + lobby. Vanilla WebRTC with copy/paste codes; the host relays everything (star topology).
-import { createJoinCode, acceptJoinCode, decodeCode, netSettings, saveNetSettings } from './transport.js';
+import { createJoinCode, acceptJoinCode, decodeCode, netSettings, saveNetSettings, netlog, netlogListeners } from './transport.js';
 import { HostSession } from './host.js';
 import { ClientSession } from './client.js';
 import { TEAMS } from '../sim/constants.js';
@@ -44,6 +44,10 @@ export class Online {
     this.setupInvite($('#lobby-invite'));
     this.setupInvite($('#ctp-invite'));
     this.setupNetSettings();
+    // live connection debug log (Online + Lobby screens)
+    const render = () => { for (const el of document.querySelectorAll('.netlog pre')) { el.textContent = netlog.join('\n'); el.scrollTop = el.scrollHeight; } };
+    netlogListeners.add(render); render();
+    for (const b of document.querySelectorAll('.netlog-copy')) b.onclick = e => copyText(netlog.join('\n'), e.target);
     // Links clicked in another tab are delivered to whichever open tab can use them.
     this.bc = 'BroadcastChannel' in window ? new BroadcastChannel('arenastrike') : null;
     if (this.bc) this.bc.onmessage = e => this.onBroadcast(e.data);

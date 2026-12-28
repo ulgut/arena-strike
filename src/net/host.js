@@ -8,7 +8,7 @@ const r2 = v => Math.round(v * 100) / 100;
 
 export function packPlayer(p, now) {
   const flags = (p.zoom ? 1 : 0) | (p.onGround ? 2 : 0) | (p.crouch ? 4 : 0) | (p.protectUntil > now ? 8 : 0) |
-    (p.power.speed > now ? 16 : 0) | (p.power.damage > now ? 32 : 0) | (p.power.rapid > now ? 64 : 0) | (p.dual ? 128 : 0) | (p.ride ? 1024 : 0) | ((DROP_CODE[p.drop] || 0) << 11);
+    (p.power.speed > now ? 16 : 0) | (p.power.damage > now ? 32 : 0) | (p.power.rapid > now ? 64 : 0) | (p.dual ? 128 : 0) | (p.ride ? 1024 : 0) | ((DROP_CODE[p.drop] || 0) << 11) | (p.sprint ? 16384 : 0);
   return [p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), Math.ceil(p.hp), Math.ceil(p.shield), p.alive ? 1 : 0,
     p.weapons[p.cur].id, flags, p.kills, p.deaths, p.streak, p.bestStreak, r2(p.vx), r2(p.vz), p.maxHp];
 }
@@ -100,7 +100,7 @@ export class HostSession {
       for (const [id, link] of this.links) {
         const q = g.players.get(id);
         const meInfo = q ? { pw: [q.power.speed, q.power.damage, q.power.rapid].map(v => +v.toFixed(2)), ra: +q.respawnAt.toFixed(2), kb: q.killedBy || null, pu: +q.protectUntil.toFixed(2), sq: q.sq,
-          gd: [q.gren || 0, +(q.grenRegen || 0).toFixed(1), +(q.camCd || 0).toFixed(1)], rv: [...g.revealed[q.team]], du: q.dual ? 1 : 0 } : null;
+          gd: [q.gren || 0, +(q.grenRegen || 0).toFixed(1), +(q.camCd || 0).toFixed(1), +(q.xrayUntil || 0).toFixed(2), +(q.xrayCd || 0).toFixed(1)], rv: [...g.revealed[q.team]], du: q.dual ? 1 : 0 } : null;
         link.sendU({ ...base, me: meInfo });
       }
     }

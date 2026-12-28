@@ -9,6 +9,7 @@ export const EYE_H = 1.6;
 export const CROUCH_H = 1.2;         // crouched hitbox height
 export const CROUCH_EYE = 1.05;
 export const CROUCH_SPEED = 0.5;
+export const SPRINT_SPEED = 1.45;
 export const HEAD_Y = 1.42;          // hits above feet+HEAD_Y count as headshots
 export const STEP_H = 0.6;           // max auto step-up height
 export const MANTLE_H = 1.0;         // while airborne, ledges up to this far above your feet are climbed automatically

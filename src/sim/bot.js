@@ -255,6 +255,7 @@ class BotBrain {
         input.strafe = moveX * cy - moveZ * sy;
       }
     }
+    if (!(tgt && this.visible) && this.path && input.fwd > 0.6) input.sprint = true;
     if (!(tgt && this.visible) && w.mag < WEAPONS[w.id].mag * 0.5) input.reload = true;
     if (!(tgt && this.visible) && p.cur !== 0 && p.weapons[0].mag > 0) input.swap = !p.swapHeld;
 

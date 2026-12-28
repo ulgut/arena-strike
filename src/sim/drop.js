@@ -1,6 +1,6 @@
 // Helicopter insertion sequence (shared by host simulation and online clients):
 //   'heli'  – you ride inside the cabin, flying in from your base. Look around only.
-//   'exit'  – the rear ramp is open; you backflip out (camera flips, no control).
+//   'exit'  – the rear ramp is open; you jump off it (no control for a moment).
 //   'free'  – skydiving. Look around only. SPACE pulls the parachute (auto-pulls near the ground).
 //   'chute' – parachute open: steer with WASD and shoot.
 // Landing ends the sequence.
@@ -9,7 +9,7 @@ import { movePlayer } from './movement.js';
 export const HELI_ALT = 80;          // drop altitude above the landing area
 export const HELI_RIDE = 2.6;        // seconds inside the cabin before the ramp opens
 export const RAMP_LEAD = 0.9;        // ramp starts opening this long before you jump
-export const EXIT_T = 0.7;           // backflip duration
+export const EXIT_T = 0.5;           // jump-off duration
 export const AUTO_CHUTE_AGL = 26;    // parachute auto-deploys at this height above ground
 const HELI_SPEED = 22;
 
@@ -44,10 +44,10 @@ export function dropStep(world, p, inp, now, dt, heli, speedMul = 1) {
     p.vx = s.vx; p.vz = s.vz; p.vy = 0; p.onGround = false;
     p.dropAt = heli.dropAt;
     if (now >= heli.dropAt) {
-      // out the back: keep some of the heli's momentum, get pushed out the rear, small hop
+      // jump off the ramp: step to the ramp edge, hop out the back (you're facing the rear), keep a bit of momentum
       p.drop = 'exit'; p.dropT = now;
-      p.x -= s.fx * 2.6; p.z -= s.fz * 2.6;
-      p.vx = s.vx * 0.35 - s.fx * 4; p.vz = s.vz * 0.35 - s.fz * 4; p.vy = 2.5;
+      p.x -= s.fx * 3.2; p.z -= s.fz * 3.2;
+      p.vx = s.vx * 0.3 - s.fx * 5; p.vz = s.vz * 0.3 - s.fz * 5; p.vy = 4;
     }
     return false;
   }
