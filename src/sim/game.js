@@ -294,11 +294,11 @@ export class Game {
       x: best.x, y: best.y, z: best.z, vx: 0, vy: 0, vz: 0, onGround: true,
       yaw: Math.atan2(best.x, best.z), pitch: 0,
       hp: p.maxHp, shield: 0, alive: true, protectUntil: this.time + SPAWN_PROTECT,
-      cur: 0, swapUntil: 0, lastHurt: -99, hist: [], crouch: false,
+      cur: 0, swapUntil: 0, lastHurt: -99, hist: [], crouch: false, sq: (p.sq || 0) + 1,
     });
     p.weapons = p.isBot ? botLoadout() : defaultLoadout();
     if (p.bot) p.bot.reset();
-    this.events.push({ type: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+    this.events.push({ type: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, sq: p.sq, pu: p.protectUntil });
   }
 
   checkPickups(p) {
@@ -329,7 +329,7 @@ export class Game {
   // ---- networking hooks (host side) ----
   applyRemoteState(id, s) {
     const p = this.players.get(id);
-    if (!p || p.ctrl !== 'remote' || !p.alive) return;
+    if (!p || p.ctrl !== 'remote' || !p.alive || (s.sq != null && s.sq !== p.sq)) return;
     // light sanity: ignore absurd teleports (except shortly after spawn)
     const jump = Math.hypot(s.x - p.x, s.z - p.z);
     if (jump > 12 && this.time - (p.protectUntil - SPAWN_PROTECT) > 1) return;

@@ -43,7 +43,8 @@ async function boot() {
   showcase(cfg.mapId);
   input.onLockChange = locked => {
     if (!session) return;
-    if (!locked && session.pausable && !session.state.over) pause(true);
+    if (locked || session.state.over) return;
+    if (session.pausable) pause(true); else showPauseOverlay();
   };
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && session && !session.pausable && !document.pointerLockElement) showPauseOverlay();
@@ -103,7 +104,7 @@ function startSession(s) {
   $('#killfeed').innerHTML = '';
   initAudio();
   if (s.pausable) pause(true, true);
-  else input.lock();
+  else { showPauseOverlay(); $('#ctp-title').textContent = 'Match started!'; $('#ctp-resume').textContent = 'Click to play'; $('#ctp-help').innerHTML = s.helpText || ''; }
 }
 
 function endSession(toScreen = 'main') {
@@ -113,6 +114,7 @@ function endSession(toScreen = 'main') {
   input.unlock();
   $('#hud').classList.add('hidden');
   $('#clicktoplay').classList.add('hidden');
+  $('#netinfo').textContent = '';
   hud.showScoreboard(null, false);
   showcase(cfg.mapId);
   showScreen(toScreen);
@@ -124,11 +126,13 @@ function pause(on, first = false) {
   $('#clicktoplay').classList.toggle('hidden', !on);
   $('#ctp-title').textContent = first ? 'Ready?' : 'Paused';
   $('#ctp-help').innerHTML = session.helpText || '';
+  $('#ctp-invite-box').classList.add('hidden');
   $('#ctp-resume').textContent = first ? 'Click to play' : 'Resume';
 }
 
 function showPauseOverlay() {
   $('#clicktoplay').classList.remove('hidden');
+  $('#ctp-invite-box').classList.toggle('hidden', !(session && session.isHost));
   $('#ctp-title').textContent = 'Menu';
   $('#ctp-help').innerHTML = 'The match keeps running while you are here (online).';
   $('#ctp-resume').textContent = 'Back to game';
@@ -286,9 +290,10 @@ function setupMenu() {
   seg('#seg-diff', null, () => cfg.diff, v => cfg.diff = v);
   seg('#seg-target', null, () => cfg.target, v => cfg.target = +v);
   renderTeamSegs();
+  $('#setup-back').onclick = () => { if (cfg.mode === 'host' && online.role === 'host') { online.broadcastLobby(); showScreen('lobby'); } else showScreen('main'); };
   $('#btn-start').onclick = () => {
     initAudio();
-    if (cfg.mode === 'host') online.startHostedMatch();
+    if (cfg.mode === 'host' && online.role === 'host') online.startHostedMatch();
     else startSession(new LocalSession(cfg));
   };
   $('#ctp-resume').onclick = () => {

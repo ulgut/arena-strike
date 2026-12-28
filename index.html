@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="css/style.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎯</text></svg>">
   <script src="src/boot-importmap.js"></script>
-  <script src="vendor/peerjs.min.js"></script>
 </head>
 <body>
   <div id="game"></div>
@@ -21,6 +20,7 @@
         <button id="ctp-resume" class="primary">Play</button>
         <button id="ctp-quit">Quit to menu</button>
       </div>
+      <details id="ctp-invite-box" class="manual hidden"><summary>➕ Invite a player into this match</summary><div id="ctp-invite"></div></details>
     </div>
   </div>
 
@@ -66,7 +66,7 @@
         <div class="field"><span>Your team</span><div class="seg teamseg" id="seg-soloteam"></div></div>
       </div>
       <div class="row">
-        <button data-go="main">← Back</button>
+        <button id="setup-back">← Back</button>
         <button id="btn-start" class="primary">Start match</button>
       </div>
     </section>
@@ -74,55 +74,43 @@
     <!-- ONLINE -->
     <section id="scr-online" class="panel hidden">
       <h2>Online — one player per computer</h2>
-      <p class="sub">Direct peer-to-peer (WebRTC). Works in the same room or across town. The host's computer runs the match and the bots.</p>
+      <p class="sub">Direct peer-to-peer WebRTC, no servers. The host's computer runs the match + bots and relays to everyone.
+        Works on the same Wi-Fi or across town. You connect by swapping two codes (text them, Discord, AirDrop…).</p>
       <div class="grid2">
         <div class="card-box">
           <h3>Host a game</h3>
-          <p>Create a room and share the code with your friends.</p>
-          <button id="btn-host" class="primary">Create room</button>
+          <p class="fine">Open a lobby. Friends send you their JOIN code; you send back a REPLY code.</p>
+          <button id="btn-host" class="primary">Host a game</button>
         </div>
         <div class="card-box">
           <h3>Join a game</h3>
-          <input id="join-code" maxlength="8" placeholder="ROOM CODE" style="text-transform:uppercase">
-          <button id="btn-join" class="primary">Join</button>
+          <button id="btn-make-join" class="primary">1. Create my join code</button>
+          <textarea id="join-code-out" readonly placeholder="your JOIN code appears here — send it to the host"></textarea>
+          <button id="copy-join">Copy join code</button>
+          <div id="join-step2" class="hidden">
+            <textarea id="join-reply-in" placeholder="2. paste the host's REPLY code here"></textarea>
+            <button id="btn-join" class="primary">3. Connect</button>
+          </div>
         </div>
       </div>
-      <details class="manual">
-        <summary>No internet signaling? Connect manually (copy/paste codes)</summary>
-        <p class="fine">Fully serverless fallback: the joiner creates an offer code, sends it to the host (chat/text), the host pastes it and sends back an answer code.</p>
-        <div class="grid2">
-          <div class="card-box">
-            <h3>Joiner</h3>
-            <button id="man-offer">1. Create offer code</button>
-            <textarea id="man-offer-out" readonly placeholder="offer code appears here — send it to the host"></textarea>
-            <textarea id="man-answer-in" placeholder="3. paste the host's answer code here"></textarea>
-            <button id="man-connect" class="primary">4. Connect</button>
-          </div>
-          <div class="card-box">
-            <h3>Host</h3>
-            <p class="fine">Create a room first (above), then in the lobby use “Add player manually”.</p>
-          </div>
-        </div>
-      </details>
       <p id="online-status" class="status"></p>
+      <p class="fine">Different networks need STUN on (default). Very strict networks (some school/office Wi-Fi, mobile hotspots) may also need your own TURN relay — see Controls → Network.</p>
       <div class="row"><button data-go="main">← Back</button></div>
     </section>
 
     <!-- LOBBY -->
     <section id="scr-lobby" class="panel hidden">
-      <h2>Lobby <span id="lobby-code" class="code"></span></h2>
+      <h2 id="lobby-title">Lobby</h2>
       <p class="sub" id="lobby-sub"></p>
       <div id="lobby-teams" class="lobby-teams"></div>
-      <div id="lobby-settings"></div>
-      <details id="lobby-manual" class="manual hidden">
-        <summary>Add player manually (copy/paste)</summary>
-        <textarea id="lm-offer-in" placeholder="paste the joiner's offer code"></textarea>
-        <button id="lm-accept">Create answer code</button>
-        <textarea id="lm-answer-out" readonly placeholder="answer code appears here — send it back"></textarea>
-      </details>
       <p id="lobby-status" class="status"></p>
+      <details id="lobby-invite-box" class="manual" open>
+        <summary>➕ Add a player</summary>
+        <div id="lobby-invite"></div>
+      </details>
       <div class="row">
         <button id="lobby-leave">Leave</button>
+        <button id="lobby-settings-btn">Match settings</button>
         <button id="lobby-start" class="primary hidden">Start match</button>
       </div>
     </section>
@@ -166,6 +154,13 @@
       </div>
       <div class="field"><span>Mouse sensitivity</span><input type="range" id="sens" min="0.2" max="3" step="0.05"></div>
       <div class="field"><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.05"></div>
+      <h3>Network (online play)</h3>
+      <label class="check"><input type="checkbox" id="net-stun"> Use public STUN (needed to connect across different networks; only reveals your public address, never game data)</label>
+      <div class="grid2">
+        <label class="field"><span>TURN relay URL(s) <small>(optional, your own server)</small></span><input id="net-turn-urls" placeholder="turn:your.server:3478"></label>
+        <label class="field"><span>TURN username / password</span><div class="row tight"><input id="net-turn-user" placeholder="user"><input id="net-turn-pass" type="password" placeholder="password"></div></label>
+      </div>
+      <label class="check"><input type="checkbox" id="net-force-relay"> Force all traffic through the TURN relay</label>
       <div class="field"><span>Graphics backend</span><div class="seg" id="seg-gpu"><button data-v="webgpu">WebGPU</button><button data-v="webgl">WebGL2</button></div></div>
       <div class="row"><button data-go="main">← Back</button></div>
     </section>
