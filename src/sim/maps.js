@@ -224,7 +224,7 @@ function canyon() {
   const size = 150;
   const m = builder(size, -3);
   const { B, S, Q, half } = m;
-  m.ground([[-14, -14, 14, 14]], 'sand');
+  m.ground([[-14, -14, 14, 14], [20, 20, 75, 26]], 'sand');
   m.walls(14, 'rock', 0xa0704a);
   // sunken plaza stairs on 4 sides
   S(-3, -14, 3, -8, '-z', -3, 0, 'sandstone'); S(-3, 8, 3, 14, '+z', -3, 0, 'sandstone');
@@ -293,10 +293,19 @@ function canyon() {
     b(6, 26, 8, 28, 0, 2, 'rock', 0xa36d45);
   });
   Q((b) => bunker(b, half, 'sandstone', 0xcaa577));
+  // river: flows in through an arch in the east wall, runs west between the plaza and the SE temple; stairs at its end.
+  m.carve(18, 19, 75, 27, 30);                                   // clear the river bed (a boulder + a low ruin wall)
+  m.carve(73.5, 20, 75, 26, 1.2);                                // arch through the outer wall
+  S(20, 20, 26, 26, '-x', -3, 0, 'sandstone');                   // climb out at the west end
+  B(75, 19, 110, 20, -3, 0.2, 'rock', 0x8a6040, { outside: 1 }); // channel + tunnel outside the arena
+  B(75, 26, 110, 27, -3, 0.2, 'rock', 0x8a6040, { outside: 1 });
+  B(75, 19, 104, 27, 1.2, 2.0, 'rock', 0x5a4030, { outside: 1 });
+  for (let a = 77; a < 104; a += 4) B(a, 22.65, a + 0.9, 23.35, 1.08, 1.18, 'neon', 0xffb860, { noCollide: true, outside: 1 });
 
   return {
-    id: 'canyon', name: 'Canyon Ruins', desc: 'Desert ruins: four mesas, temple rooftops and a sunken plaza.',
+    id: 'canyon', name: 'Canyon Ruins', desc: 'Desert ruins: four mesas, temple rooftops, a sunken plaza and a river.',
     size, floorY: -3, boxes: m.boxes, spawns: cornerSpawns(half),
+    water: [{ minX: 20, maxX: 110, minZ: 20, maxZ: 26, y: -2.3, routes: [[[104, 23], [29, 23]]], entry: true }],
     pickups: [
       { kind: 'weapon', w: 'shotgun', x: 0, z: 6, y: -3 },
       { kind: 'weapon', w: 'sniper', x: 0, z: -54 }, { kind: 'weapon', w: 'sniper', x: 0, z: 54 },
