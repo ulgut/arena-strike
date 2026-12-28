@@ -95,6 +95,11 @@ function loop(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000);
   lastT = t;
   if (session) {
+    // vehicle guns aim at whatever is under the crosshair (third-person camera)
+    for (const id of session.localIds || []) {
+      const p = session.state.players.get(id);
+      if (p) p.aimPoint = p.ride && p.ride.phase === 'drive' ? renderer.crosshairTarget(session.state.world, 0) : null;
+    }
     session.frame(dt);
     const st = session.state;
     renderer.update(st, dt);

@@ -195,7 +195,10 @@ export class ClientSession {
         const others = this.ents.filter(e => (e[0] === 'J' || e[0] === 'T' || e[0] === 'B') && Math.hypot(e[2] - me.vehicle.x, e[4] - me.vehicle.z) > 1).map(e => ({ x: e[2], z: e[4], r: e[0] === 'T' ? 2.1 : 1.5 }));
         driveStep(this.world, this.map, me.vehicle, inp, dt, others);
         me.x = me.vehicle.x; me.y = me.vehicle.y + SPEC[me.vehicle.kind].seat; me.z = me.vehicle.z; me.vx = me.vz = 0; me.onGround = true;
-        if (inp.fire && t >= (this.vfT || 0)) { this.vfT = t + (me.vehicle.kind === 'tank' ? 1.6 : 0.1); this.link.send({ t: 'vf', d: forwardFrom(me.yaw, me.pitch).map(v => +v.toFixed(4)) }); }
+        if (inp.fire && t >= (this.vfT || 0)) { this.vfT = t + (me.vehicle.kind === 'tank' ? 1.6 : 0.1); 
+          let d = forwardFrom(me.yaw, me.pitch);
+          if (me.aimPoint) { const ox = me.vehicle.x, oy = me.vehicle.y + (me.vehicle.kind === 'tank' ? 2.4 : 1.9), oz = me.vehicle.z; const a = [me.aimPoint[0] - ox, me.aimPoint[1] - oy, me.aimPoint[2] - oz], l = Math.hypot(...a); if (l > 2) d = a.map(x => x / l); }
+          this.link.send({ t: 'vf', d: d.map(v => +v.toFixed(4)) }); }
         if (inp.bail) this.link.send({ t: 'bail' });
       } else if (me.ride) {
         canShoot = false;

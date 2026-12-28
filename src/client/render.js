@@ -493,13 +493,29 @@ export class Renderer {
         // orbit camera behind the vehicle, following your mouse look
         const dist = p.ride.kind === 'tank' ? 10 : 7.5, pitch = Math.min(0.5, p.pitch) - 0.28;
         const back = new THREE.Vector3(Math.sin(p.yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(p.yaw) * Math.cos(pitch));
-        const want = new THREE.Vector3(ip.x, v.camY + 1.2, ip.z).addScaledVector(back, dist);
+        const head = new THREE.Vector3(ip.x, v.camY + 0.6, ip.z);
+        let camDist = dist;
+        if (state.world) { const r = state.world.raycast(head.x, head.y, head.z, back.x, back.y, back.z, dist); if (r.hit) camDist = Math.max(1.2, r.t - 0.6); }   // pull in under roofs / against walls
+        const want = head.clone().addScaledVector(back, camDist).add(new THREE.Vector3(0, camDist < dist ? 0 : 0.6, 0));
         v.chasePos = v.chasePos ? v.chasePos.lerp(want, Math.min(1, dt * 8)) : want.clone();
         cam.position.copy(v.chasePos);
+        // cinematic: until the vehicle clears the tunnel mouth, watch it come out of the dark from inside the arena
+        const r = p.ride;
+        if (r.phase === 'auto' && r.path && r.mouth != null && r.path[r.mouth]) {
+          const mo = r.path[r.mouth], nx = r.path[Math.min(r.mouth + 6, r.path.length - 1)];
+          let ix = nx[0] - mo[0], iz = nx[2] - mo[2]; const il = Math.hypot(ix, iz) || 1; ix /= il; iz /= il;
+          const proj = (ip.x - mo[0]) * ix + (ip.z - mo[2]) * iz;
+          if (proj < 6) {
+            const cp = new THREE.Vector3(mo[0] + ix * 11 - iz * 3.5, mo[1] + 2.4, mo[2] + iz * 11 + ix * 3.5);
+            cam.position.copy(cp); v.chasePos = cp.clone();
+            cam.lookAt(ip.x, v.camY - 0.6, ip.z);
+            v.cineLook = true;
+          } else v.cineLook = false;
+        } else v.cineLook = false;
       }
       v.camKick *= Math.exp(-dt * 12);
       const sh = this.shake * 0.03 + (p.drop === 'heli' ? 0.004 : 0);
-      cam.rotation.set(p.pitch + v.camKick + (Math.random() - 0.5) * sh, p.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+      if (!v.cineLook) cam.rotation.set(p.pitch + v.camKick + (Math.random() - 0.5) * sh, p.yaw + (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
     } else {
       v.deathT += dt;
       const k = Math.min(1, v.deathT / 1.2);
@@ -693,6 +709,14 @@ export class Renderer {
         u.rotor.rotation.y += dt * 28; u.tail.rotation.x += dt * 40; o.rotation.x = Math.max(0, Math.min(0.3, (y - (m.baseY ??= y)) * 0.05)); o.rotation.z = Math.sin(t * 0.9) * 0.04; }
     }
     for (const [id, m] of this.entMeshes) if (!seen.has(id)) { this.scene.remove(m.obj); this.entMeshes.delete(id); }
+  }
+
+  // World point under the crosshair of view i (used so vehicle guns hit what the third-person camera aims at).
+  crosshairTarget(world, i = 0) {
+    const v = this.views[i]; if (!v || !world) return null;
+    const c = v.cam, o = c.position, d = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion);
+    const r = world.raycast(o.x, o.y, o.z, d.x, d.y, d.z, 250);
+    return [o.x + d.x * r.t, o.y + d.y * r.t, o.z + d.z * r.t];
   }
 
   // the vehicle entity a rider is sitting in (nearest jeep/tank/boat within a few metres)

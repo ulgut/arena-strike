@@ -113,7 +113,8 @@ function foundry() {
     m.carve(sx > 0 ? 68 : -70, -6, sx > 0 ? 70 : -68, 6, 2.5);
     B(sx * 70, -7, sx * 110, -6, -4, 0.2, 'concrete', 0x8a8f96, { outside: 1 });
     B(sx * 70, 6, sx * 110, 7, -4, 0.2, 'concrete', 0x8a8f96, { outside: 1 });
-    B(sx * 70, -7, sx * 84, 7, 2.5, 3.4, 'concrete', 0x7a7f86, { outside: 1 });
+    B(sx * 70, -7, sx * 104, 7, 2.5, 3.4, 'concrete', 0x2e3136, { outside: 1 });   // canal tunnel roof
+    for (let a = 72; a < 104; a += 4) B(sx * a, -0.35, sx * (a + 0.9), 0.35, 2.38, 2.48, 'neon', 0xffb860, { noCollide: true, outside: 1 });
   }
 
   // pits: stairs down at both ends + crates for cover
@@ -324,6 +325,8 @@ function neon() {
     m.carve(sx > 0 ? 68 : -70, -3, sx > 0 ? 70 : -68, 3, -0.4);
     B(sx * 70, -4, sx * 110, -3, -4, 0.2, 'concrete', 0x55585e, { outside: 1 });
     B(sx * 70, 3, sx * 110, 4, -4, 0.2, 'concrete', 0x55585e, { outside: 1 });
+    B(sx * 70, -4, sx * 104, 4, -0.4, 0.2, 'concrete', 0x2e3136, { outside: 1 });   // canal runs in a tunnel under the street
+    for (let a = 72; a < 104; a += 4) B(sx * a, -0.35, sx * (a + 0.9), 0.35, -0.52, -0.42, 'neon', 0xffb860, { noCollide: true, outside: 1 });
   }
   S(-50, 3, -46, 11, '+z', -4, 0, 'concrete');
   S(46, -11, 50, -3, '-z', -4, 0, 'concrete');
@@ -473,23 +476,25 @@ function addTunnels(m) {
       if (!best || score > best.score) best = { score, clear, axis, ox, oz, inX, inZ, dx, dz, sx0, sz0 };
     }
     const tb = best;
-    // cut the opening (6 wide, 4.5 tall) and build the approach road + roofed tunnel outside the wall
+    // cut the opening (6 wide, 4.5 tall) and build a real tunnel outside the wall: dark concrete, full roof,
+    // a road, and a row of warm ceiling lamps (lamps/road don't collide). Built in "along/across" coordinates.
     const w = 3, H = 4.5, L = 40;
-    if (tb.axis === 'x') {
-      const x0 = sx > 0 ? half - 1.5 : -half, x1 = sx > 0 ? half : -half + 1.5;
-      carveBoxes(m, x0, tb.oz - w, x1, tb.oz + w, H);
-      const xo = sx * half, xf = sx * (half + L);
-      m.boxes.push({ minX: Math.min(xo, xf), maxX: Math.max(xo, xf), minZ: tb.oz - w - 0.8, maxZ: tb.oz - w, minY: 0, maxY: H, mat: 'concrete', tint: 0x8a8f96, outside: 1 });
-      m.boxes.push({ minX: Math.min(xo, xf), maxX: Math.max(xo, xf), minZ: tb.oz + w, maxZ: tb.oz + w + 0.8, minY: 0, maxY: H, mat: 'concrete', tint: 0x8a8f96, outside: 1 });
-      m.boxes.push({ minX: Math.min(xo, sx * (half + 16)), maxX: Math.max(xo, sx * (half + 16)), minZ: tb.oz - w - 0.8, maxZ: tb.oz + w + 0.8, minY: H, maxY: H + 0.8, mat: 'concrete', tint: 0x6d7278, outside: 1 });
-    } else {
-      const z0 = sz > 0 ? half - 1.5 : -half, z1 = sz > 0 ? half : -half + 1.5;
-      carveBoxes(m, tb.ox - w, z0, tb.ox + w, z1, H);
-      const zo = sz * half, zf = sz * (half + L);
-      m.boxes.push({ minZ: Math.min(zo, zf), maxZ: Math.max(zo, zf), minX: tb.ox - w - 0.8, maxX: tb.ox - w, minY: 0, maxY: H, mat: 'concrete', tint: 0x8a8f96, outside: 1 });
-      m.boxes.push({ minZ: Math.min(zo, zf), maxZ: Math.max(zo, zf), minX: tb.ox + w, maxX: tb.ox + w + 0.8, minY: 0, maxY: H, mat: 'concrete', tint: 0x8a8f96, outside: 1 });
-      m.boxes.push({ minZ: Math.min(zo, sz * (half + 16)), maxZ: Math.max(zo, sz * (half + 16)), minX: tb.ox - w - 0.8, maxX: tb.ox + w + 0.8, minY: H, maxY: H + 0.8, mat: 'concrete', tint: 0x6d7278, outside: 1 });
-    }
+    const box = (a0, a1, c0, c1, y0, y1, mat, tint, extra) => {     // a = along the tunnel (outward), c = across
+      const ax = tb.axis === 'x' ? sx : sz, base = tb.axis === 'x' ? half : half;
+      const A0 = ax * (base + a0), A1 = ax * (base + a1), C0 = (tb.axis === 'x' ? tb.oz : tb.ox) + c0, C1 = (tb.axis === 'x' ? tb.oz : tb.ox) + c1;
+      const b = tb.axis === 'x'
+        ? { minX: Math.min(A0, A1), maxX: Math.max(A0, A1), minZ: C0, maxZ: C1 }
+        : { minZ: Math.min(A0, A1), maxZ: Math.max(A0, A1), minX: C0, maxX: C1 };
+      m.boxes.push({ ...b, minY: y0, maxY: y1, mat, tint, outside: 1, ...(extra || {}) });
+    };
+    if (tb.axis === 'x') carveBoxes(m, sx > 0 ? half - 1.5 : -half, tb.oz - w, sx > 0 ? half : -half + 1.5, tb.oz + w, H);
+    else carveBoxes(m, tb.ox - w, sz > 0 ? half - 1.5 : -half, tb.ox + w, sz > 0 ? half : -half + 1.5, H);
+    box(0, L, -w - 0.8, -w, 0, H, 'concrete', 0x3c4046);                 // tunnel walls
+    box(0, L, w, w + 0.8, 0, H, 'concrete', 0x3c4046);
+    box(0, L - 6, -w - 0.8, w + 0.8, H, H + 0.9, 'concrete', 0x2e3136);  // roof (open for the last few metres)
+    box(0, L + 12, -w, w, -0.3, 0.02, 'asphalt', 0x2a2a30, { noCollide: true });   // road
+    for (let a = 2; a < L - 6; a += 4) box(a, a + 0.9, -0.35, 0.35, H - 0.12, H - 0.02, 'neon', 0xffb860, { noCollide: true, lamp: 1 });  // ceiling lamps
+    box(-0.2, 0, -w - 0.8, w + 0.8, H, H + 0.25, 'neon', 0xff7a30, { noCollide: true });   // lit edge over the mouth
     // route: far outside -> through the opening -> a short way inside (then the player drives the straight lane)
     const outX = -tb.inX, outZ = -tb.inZ;
     m.tunnels.push({

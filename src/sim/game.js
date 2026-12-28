@@ -135,7 +135,7 @@ export class Game {
         let canShoot = !p.ride;
         if (p.ride && p.ride.phase === 'drive' && inp.fire && !this.over) {
           const v = this.vehicles.find(x => x.id === p.ride.id);
-          if (v) vehicleFire(this, v, p, forwardFrom(p.yaw, p.pitch));
+          if (v) vehicleFire(this, v, p, forwardFrom(p.yaw, p.pitch), p.aimPoint);
         }
         if (p.drop) {
           canShoot = dropStep(this.world, p, inp, now, dt, this.helis[p.id], speedMul);

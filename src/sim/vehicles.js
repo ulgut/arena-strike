@@ -176,12 +176,16 @@ function dismount(g, v, rider) {
 }
 
 // Player-fired vehicle weapon (drive phase). dir = aim direction.
-export function vehicleFire(g, v, rider, dir) {
+export function vehicleFire(g, v, rider, dir, aimPoint) {
   const now = g.time, w = WEAPONS[v.spec.gun];
   if (now < v.shotT) return;
   v.shotT = now + w.rate;
   rider.protectUntil = 0;
   const ox = v.x, oy = v.y + (v.kind === 'tank' ? 2.4 : 1.9), oz = v.z;
+  if (aimPoint) {   // from the gun to the point under the crosshair
+    const ax = aimPoint[0] - ox, ay = aimPoint[1] - oy, az = aimPoint[2] - oz, l = Math.hypot(ax, ay, az);
+    if (l > 2) dir = [ax / l, ay / l, az / l];
+  }
   if (v.kind === 'tank') {
     const hit = g.world.raycast(ox, oy, oz, dir[0], dir[1], dir[2], w.range);
     let end = hit.t;

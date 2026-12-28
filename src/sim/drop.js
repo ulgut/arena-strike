@@ -9,7 +9,8 @@ import { movePlayer } from './movement.js';
 export const HELI_ALT = 80;          // drop altitude above the landing area
 export const HELI_RIDE = 2.6;        // seconds inside the cabin before the ramp opens
 export const RAMP_LEAD = 0.9;        // ramp starts opening this long before you jump
-export const EXIT_T = 0.5;           // jump-off duration
+export const WALK_T = 1.1;           // walk from your seat to the ramp edge
+export const EXIT_T = 1.7;           // walk + jump before the skydive starts
 export const AUTO_CHUTE_AGL = 26;    // parachute auto-deploys at this height above ground
 const HELI_SPEED = 22;
 
@@ -44,12 +45,16 @@ export function dropStep(world, p, inp, now, dt, heli, speedMul = 1) {
     p.x = s.x + s.fx * 0.5 - s.fz * so; p.z = s.z + s.fz * 0.5 + s.fx * so; p.y = s.y - 1.25;
     p.vx = s.vx; p.vz = s.vz; p.vy = 0; p.onGround = false;
     p.dropAt = heli.dropAt;
-    if (now >= heli.dropAt + (p.jumpDelay || 0)) {
-      // jump off the ramp: step to the ramp edge, hop out the back (you're facing the rear), keep a bit of momentum
-      p.drop = 'exit'; p.dropT = now;
-      p.x -= s.fx * 3.2; p.z -= s.fz * 3.2;
-      p.vx = s.vx * 0.3 - s.fx * 5; p.vz = s.vz * 0.3 - s.fz * 5; p.vy = 4;
-    }
+    if (now >= heli.dropAt + (p.jumpDelay || 0)) { p.drop = 'exit'; p.dropT = now; p.jumped = false; }
+    return false;
+  }
+  if (p.drop === 'exit' && !p.jumped) {
+    // walk down the cabin to the open ramp (still riding along with the heli), then jump
+    const s = heliPos(heli || { ex: p.x, ez: p.z, y: p.y + 1.25, yaw: 0, dropAt: now }, now), k = Math.min(1, (now - p.dropT) / WALK_T);
+    const so = (p.seatOff || 0) * (1 - k);
+    p.x = s.x + s.fx * (0.5 - 3.4 * k) - s.fz * so; p.z = s.z + s.fz * (0.5 - 3.4 * k) + s.fx * so; p.y = s.y - 1.25 - k * 0.3;
+    p.vx = s.vx; p.vz = s.vz; p.vy = 0; p.onGround = false;
+    if (k >= 1) { p.jumped = true; p.vx = s.vx * 0.3 - s.fx * 4.5; p.vz = s.vz * 0.3 - s.fz * 4.5; p.vy = 4.5; }
     return false;
   }
   if (p.drop === 'exit' && now - p.dropT >= EXIT_T) { p.drop = 'free'; p.dropT = now; }
