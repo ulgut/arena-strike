@@ -163,6 +163,7 @@ export class P1Controller {
       const trackpadFire = mode === 'trackpad' && this.ads && I.mouse.b2 && !this.b2Aims;
       inp.fire = I.mouse.b0 || (!p.ride && I.k('KeyF')) || trackpadFire;
       inp.bail = !!p.ride && I.tap('KeyF');
+      inp.vfire = !!p.ride && I.k('Space');   // vehicle weapon (cannon / mounted MG) while driving
       inp.reload = I.k('KeyR') || I.tap('KeyR');
       inp.swap = I.k('KeyQ') || I.mouse.wheel !== 0;
       if (I.k('Digit1') && p.cur !== 0) inp.swap = true;
@@ -178,6 +179,7 @@ export class P1Controller {
         if (tj && p.drop === 'free') inp.chute = true; inp.reload = inp.reload || T.tap('reload');
         inp.swap = inp.swap || T.tap('swap'); inp.gren = inp.gren || T.tap('gren'); inp.cam = inp.cam || T.tap('cam'); inp.xray = inp.xray || T.tap('xray'); inp.med = inp.med || T.tap('med');
         inp.bail = inp.bail || T.tap('bail');
+        inp.vfire = inp.vfire || T.held.vfire;
       }
     }
     if (!p.alive) for (let i = 0; i < INSERTIONS.length; i++) if (I.tap('Digit' + (i + 1))) { inp.ins = INSERTIONS[i].id; localStorage.setItem('fpsg1.ins', inp.ins); }

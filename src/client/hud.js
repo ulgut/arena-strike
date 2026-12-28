@@ -220,7 +220,7 @@ export class Hud {
       const ico = rk ? INSERTIONS.find(i => i.id === rk).icon : '';
       const left = p.ride ? Math.max(0, (p.ride.until ?? state.time) - state.time) : 0;
       set(v, 'ridebar', v.ridebar, !rk ? '' : p.ride.phase === 'drive'
-        ? `${ico} <b>YOU'RE DRIVING THE ${rk.toUpperCase()}</b> · <b>${Math.ceil(left)}s</b><br><kbd>W</kbd><kbd>S</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> steer · click: ${rk === 'tank' ? 'cannon' : 'machine gun'} · <kbd>F</kbd> bail out`
+        ? `${ico} <b>YOU'RE DRIVING THE ${rk.toUpperCase()}</b> · <b>${Math.ceil(left)}s</b><br><kbd>W</kbd><kbd>S</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> steer · ${rk === 'boat' ? 'click: machine gun' : `click: your gun · <kbd>Space</kbd> ${rk === 'tank' ? 'cannon' : 'mounted MG'}`} · <kbd>F</kbd> bail out · ram enemies!`
         : `<span class="cinetitle">${ico} ${rk.toUpperCase()} INSERTION</span><br>rolling to the front · you take the wheel in ${Math.ceil(left)}s`);
       v.el.classList.toggle('cine', !!(p.alive && (p.drop === 'heli' || p.drop === 'exit' || (p.ride && p.ride.phase === 'auto'))));
       v.prot.classList.toggle('hidden', !(p.alive && p.protectUntil > state.time));

@@ -196,8 +196,9 @@ button:disabled { opacity: .5; cursor: default; }
 .tbtn.on { background: #ff6a3daa; border-color: #ff8a5c; }
 .tbtn[data-b="fire"] { background: #c0392bb0; border-color: #ff8a8a; }
 .tbtn[data-b="fire"] i { font-size: 11px; color: #fff; }
-.tbtn[data-b="bail"] { display: none; }
+.tbtn[data-b="bail"], .tbtn[data-b="vfire"] { display: none; }
 #touch.invehicle .tbtn[data-b="bail"] { display: flex; background: #e67e22b0; }
+#touch.invehicle .tbtn[data-b="vfire"] { display: flex; background: #8e44adb0; }
 #touch.invehicle .tbtn[data-b="aim"], #touch.invehicle .tbtn[data-b="crouch"], #touch.invehicle .tbtn[data-b="reload"], #touch.invehicle .tbtn[data-b="swap"], #touch.invehicle .tbtn[data-b="bag"] { display: none; }
 .ttray { position: absolute; right: 13%; bottom: 40%; display: grid; grid-template-columns: repeat(3, 52px); gap: 8px; background: #000a; padding: 10px; border-radius: 14px; border: 1px solid #ffffff25; }
 .ttray .titem { position: static; width: 52px; height: 52px; font-size: 20px; }

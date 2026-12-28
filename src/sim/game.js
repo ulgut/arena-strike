@@ -140,8 +140,8 @@ export class Game {
         // sprint: forward only, not while aiming/firing/crouched
         p.sprint = !!inp.sprint && (inp.fwd || 0) > 0.5 && !inp.zoom && !inp.fire && !p.crouch && p.onGround;
         const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (this.inWater(p) ? 0.72 : 1) * (p.sprint ? SPRINT_SPEED : 1);
-        let canShoot = !p.ride;
-        if (p.ride && p.ride.phase === 'drive' && inp.fire && !this.over) {
+        let canShoot = !p.ride || (p.ride.phase === 'drive' && p.ride.kind !== 'boat');   // one hand on the wheel, one on the gun
+        if (p.ride && p.ride.phase === 'drive' && (p.ride.kind === 'boat' ? inp.fire : inp.vfire) && !this.over) {
           const v = this.vehicles.find(x => x.id === p.ride.id);
           if (v) vehicleFire(this, v, p, forwardFrom(p.yaw, p.pitch), p.aimPoint);
         }

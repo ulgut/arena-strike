@@ -515,12 +515,27 @@ export class Renderer {
       v.deathT = 0;
       const ip = interp(p, state.alpha ?? 1);
       const eyeY = ip.y + (p.crouch ? CROUCH_EYE : EYE_H);
-      const chase = !!p.ride;
+      // jeep/tank driving is first person (wheel in one hand, gun in the other); cinematic runs + boats use the chase cam
+      const fpDrive = !!(p.ride && p.ride.phase === 'drive' && p.ride.kind !== 'boat');
+      const chase = !!p.ride && !fpDrive;
       if (chase !== v.chase) { v.chase = chase; if (chase) cam.layers.enable(1 + v.i); else cam.layers.disable(1 + v.i); }
       // smooth small steps (stairs) only; airborne / falling / riding follows the eye exactly (no lag)
       if (v.camY == null || Math.abs(v.camY - eyeY) > 1.5 || p.drop || p.ride || !p.onGround) v.camY = eyeY;
       else v.camY += (eyeY - v.camY) * Math.min(1, dt * 14);
       cam.position.set(ip.x, v.camY, ip.z);
+      v.fpDrive = fpDrive;
+      if (fpDrive) {
+        const veh = this.vehicleNear(state, p);
+        if (veh) {
+          const SEAT = { J: [-0.45, 0.6, 0.25], T: [0.5, 1.75, 0.55] }[veh.kind] || [0, 0.6, 0];
+          const vy = veh.obj.rotation.y, c = Math.cos(vy), s = Math.sin(vy);
+          cam.position.set(veh.obj.position.x + SEAT[0] * c + SEAT[2] * s, veh.obj.position.y + SEAT[1] + 1.22, veh.obj.position.z - SEAT[0] * s + SEAT[2] * c);
+          // steering wheel follows how fast the vehicle is turning
+          const yr = v.lastVehYaw == null ? 0 : Math.atan2(Math.sin(vy - v.lastVehYaw), Math.cos(vy - v.lastVehYaw)) / Math.max(dt, 1e-3);
+          v.lastVehYaw = vy;
+          v.steer = (v.steer || 0) + (Math.max(-2.2, Math.min(2.2, yr * 1.4)) - (v.steer || 0)) * Math.min(1, dt * 8);
+        }
+      } else v.lastVehYaw = null;
       if (chase) {
         // orbit camera behind the vehicle, following your mouse look
         const dist = p.ride.kind === 'tank' ? 10 : 7.5, pitch = Math.min(0.5, p.pitch) - 0.28;
@@ -587,8 +602,20 @@ export class Renderer {
       v.gun2.position.set(-0.19 + Math.sin(v.bobT + 1) * 0.01, -0.16 - v.swapT * 0.6, -0.36 + v.kick * 0.05);
       v.gun2.rotation.set(v.kick * 0.25, 0, 0);
     }
+    if (!v.wheel) {
+      const w = new THREE.Group();
+      const dark = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.6 });
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.016, 8, 28), dark); w.add(rim);
+      for (let i = 0; i < 3; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.014, 0.012), dark); sp.rotation.z = i * Math.PI * 2 / 3 + Math.PI / 2; sp.position.set(Math.cos(i * Math.PI * 2 / 3 + Math.PI / 2) * 0.08, Math.sin(i * Math.PI * 2 / 3 + Math.PI / 2) * 0.08, 0); w.add(sp); }
+      w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 12).rotateX(Math.PI / 2), dark));
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.05), new THREE.MeshStandardMaterial({ color: 0x2a2c24, roughness: 0.9 }));
+      hand.position.set(-0.16, 0.04, 0.01); w.add(hand);
+      v.vmScene.add(w); v.wheel = w;
+    }
+    v.wheel.visible = !!v.fpDrive && p.alive;
+    if (v.fpDrive) { v.wheel.position.set(-0.17, -0.27, -0.42); v.wheel.rotation.set(-1.05, 0, -(v.steer || 0)); }
     // sniper scope hides the gun; other guns aim down sights
-    v.vmRoot.visible = p.alive && !(def.zoom && v.zoomF > 2.2) && (!p.drop || p.drop === 'chute') && !p.ride;
+    v.vmRoot.visible = p.alive && !(def.zoom && v.zoomF > 2.2) && (!p.drop || p.drop === 'chute') && (!p.ride || !!v.fpDrive);
     v.ads = (v.ads || 0) + ((aiming ? 1 : 0) - (v.ads || 0)) * Math.min(1, dt * 12);   // sniper: rifle comes up to the eye before the scope view
     const speed = Math.hypot(p.vx || 0, p.vz || 0);
     v.bobT += dt * (p.onGround ? speed * 1.3 : 0);
@@ -628,6 +655,7 @@ export class Renderer {
       bz + v.kick * (0.05 - ads * 0.02));
     v.vmRoot.rotation.set(v.kick * (0.25 - ads * 0.15) + env * 0.35 - v.spr * 0.45, env * 0.25 + v.spr * 0.6, env * 0.55 + v.spr * 0.25);
     v.vmRoot.position.y -= v.spr * 0.05;
+    if (v.fpDrive) { v.vmRoot.position.x += 0.07; v.vmRoot.position.y -= 0.03; v.vmRoot.rotation.z -= 0.12; }   // one-handed while driving
     if (this.cine && this.cine.pos) { cam.position.copy(this.cine.pos); cam.lookAt(this.cine.look); v.vmRoot.visible = false; v.flash.visible = false; }
     else if (this.cine === null && this.cineBars) v.vmRoot.visible = false;
     if (v.flashT > 0) {

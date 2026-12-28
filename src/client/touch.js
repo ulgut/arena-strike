@@ -14,6 +14,7 @@ const BTN = [
   ['swap', '⇄', 'SWAP', 30, 22, 40],
   ['bag', '🎒', 'GADGETS', 6, 44, 44],
   ['bail', '⏏', 'BAIL', 20, 46, 50],
+  ['vfire', '💥', 'MOUNT', 20, 12, 56],
 ];
 const TRAY = [['gren', '💣', 'Grenade'], ['cam', '📷', 'Camera'], ['xray', '👁', 'X-ray'], ['med', '➕', 'Medkit'], ['cmd', '📢', 'Commands'], ['emote', '😀', 'Emotes']];
 
@@ -59,6 +60,7 @@ export class TouchControls {
         const id = b.dataset.b;
         b.classList.add('on');
         if (id === 'fire') this.held.fire = true;
+        else if (id === 'vfire') this.held.vfire = true;
         else if (id === 'aim') this.aim = !this.aim;
         else if (id === 'crouch') this.crouch = !this.crouch;
         else if (id === 'bag') this.tray.classList.toggle('hidden');
@@ -102,7 +104,7 @@ export class TouchControls {
       const s = this.touches.get(t.identifier);
       if (!s) continue;
       if (s.kind === 'move') { this.move.x = this.move.y = 0; this.knob.style.transform = ''; this.stick.classList.remove('on', 'sprinting'); }
-      if (s.kind === 'btn') { s.el.classList.remove('on'); if (s.id === 'fire') this.held.fire = false; }
+      if (s.kind === 'btn') { s.el.classList.remove('on'); if (s.id === 'fire') this.held.fire = false; if (s.id === 'vfire') this.held.vfire = false; }
       this.touches.delete(t.identifier);
     }
   }
