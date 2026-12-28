@@ -1,5 +1,5 @@
 // Online UI + lobby. Vanilla WebRTC with copy/paste codes; the host relays everything (star topology).
-import { createJoinCode, acceptJoinCode, netSettings, saveNetSettings } from './transport.js';
+import { createJoinCode, acceptJoinCode, decodeCode, netSettings, saveNetSettings } from './transport.js';
 import { HostSession } from './host.js';
 import { ClientSession } from './client.js';
 import { TEAMS } from '../sim/constants.js';
@@ -8,6 +8,13 @@ import { MAP_BY_ID } from '../sim/maps.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ROUTE = { host: 'same network', srflx: 'direct', prflx: 'direct', relay: 'TURN relay' };
+
+async function shareLink(url, text, btn) {
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Arena Strike', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  copyText(url, btn);
+}
 
 async function copyText(text, btn) {
   try { await navigator.clipboard.writeText(text); }
@@ -29,12 +36,64 @@ export class Online {
     $('#btn-make-join').onclick = () => this.makeJoinCode();
     $('#btn-join').onclick = () => this.finishJoin();
     $('#copy-join').onclick = e => copyText($('#join-code-out').value, e.target);
+    $('#share-join').onclick = e => shareLink($('#join-code-out').value, 'Join my Arena Strike game — open this link and send me back the reply link:', e.target);
+    if (!navigator.share) $('#share-join').textContent = 'Copy link';
     $('#lobby-leave').onclick = () => this.leave();
     $('#lobby-start').onclick = () => this.startHostedMatch();
     $('#lobby-settings-btn').onclick = () => app.openSetup('host');
     this.setupInvite($('#lobby-invite'));
     this.setupInvite($('#ctp-invite'));
     this.setupNetSettings();
+    // Links clicked in another tab are delivered to whichever open tab can use them.
+    this.bc = 'BroadcastChannel' in window ? new BroadcastChannel('arenastrike') : null;
+    if (this.bc) this.bc.onmessage = e => this.onBroadcast(e.data);
+    setTimeout(() => this.handleHash(), 0);
+    addEventListener('hashchange', () => this.handleHash());
+  }
+
+  onBroadcast(m) {
+    if (!m || m.t !== 'code') return;
+    let kind; try { kind = decodeCode(m.code).kind; } catch { return; }
+    if (kind === 'join' && this.role === 'host') { this.bc.postMessage({ t: 'ack', id: m.id }); this.acceptCode(m.code); }
+    else if (kind === 'reply' && this.pending) { this.bc.postMessage({ t: 'ack', id: m.id }); $('#join-reply-in').value = m.code; this.finishJoin(); }
+  }
+
+  async handleHash() {
+    const m = /#(join|reply)=([A-Za-z0-9_-]+)/.exec(location.hash);
+    if (!m) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    const code = m[2];
+    // 1) try to hand it to an already-open tab (the host's lobby / the joiner waiting for a reply)
+    if (this.bc) {
+      const id = Math.random().toString(36).slice(2);
+      const acked = await new Promise(res => {
+        const h = e => { if (e.data && e.data.t === 'ack' && e.data.id === id) { this.bc.removeEventListener('message', h); res(true); } };
+        this.bc.addEventListener('message', h);
+        this.bc.postMessage({ t: 'code', id, code });
+        setTimeout(() => { this.bc.removeEventListener('message', h); res(false); }, 700);
+      });
+      if (acked) {
+        this.app.showScreen('online');
+        this.status('✓ Sent to your other Arena Strike tab. Switch back to it — you can close this one.');
+        return;
+      }
+    }
+    // 2) otherwise handle it here
+    if (m[1] === 'join') {
+      if (this.role !== 'host') this.host();
+      this.acceptCode(code);
+    } else if (this.pending) {
+      $('#join-reply-in').value = code; this.finishJoin();
+    } else {
+      this.app.showScreen('online');
+      this.status('This is a reply link. Open it in the tab where you created your join link (or paste it there).');
+    }
+  }
+
+  // host: process a join code/link in whichever invite widget is visible
+  acceptCode(code) {
+    if (this.session && this.session.isHost) { this.app.showPauseOverlay(); $('#ctp-invite-box').open = true; $('#ctp-invite')._accept(code); }
+    else { this.app.showScreen('lobby'); $('#lobby-invite')._accept(code); }
   }
 
   status(msg, where = '#online-status') { const el = $(where); if (el) el.textContent = msg; }
@@ -64,32 +123,35 @@ export class Online {
     if (!root) return;
     root.innerHTML = `
       <div class="steps">
-        <div><b>1.</b> Your friend clicks <i>Online → Join → Create my join code</i> and sends it to you.</div>
-        <textarea class="inv-in" placeholder="Paste your friend's JOIN code here"></textarea>
-        <button class="inv-accept primary">Create reply code</button>
-        <div class="inv-out hidden"><b>2.</b> Send this REPLY code back to your friend:
-          <textarea class="inv-reply" readonly></textarea><button class="inv-copy">Copy reply code</button></div>
+        <div><b>1.</b> Your friend clicks <i>Online → Join</i> and sends you their join link. <b>Just click it</b> — it opens right here.
+          <span class="fine">(Or paste the link/code:)</span></div>
+        <div class="row tight"><input class="inv-in" placeholder="join link or code"><button class="inv-accept primary">Add player</button></div>
+        <div class="inv-out hidden"><b>2.</b> Send this reply link back to your friend — they just click it:
+          <input class="inv-reply" readonly><div class="row tight"><button class="inv-share primary">Share reply link</button><button class="inv-copy">Copy</button></div></div>
         <p class="inv-status status"></p>
       </div>`;
     const q = s => root.querySelector(s);
     q('.inv-copy').onclick = e => copyText(q('.inv-reply').value, e.target);
-    q('.inv-accept').onclick = async () => {
-      const code = q('.inv-in').value.trim();
+    q('.inv-share').onclick = e => shareLink(q('.inv-reply').value, 'Arena Strike: click this to finish joining my game:', e.target);
+    if (!navigator.share) q('.inv-share').textContent = 'Copy reply link';
+    const accept = async (code) => {
       if (!code) return;
       q('.inv-status').textContent = 'Preparing reply…';
       try {
         const acc = await acceptJoinCode(code);
-        q('.inv-reply').value = acc.code;
+        q('.inv-reply').value = acc.link;
         q('.inv-out').classList.remove('hidden');
         q('.inv-in').value = '';
         q('.inv-status').textContent = `Waiting for ${acc.name || 'your friend'} to paste the reply code…`;
-        acc.link.then(link => {
+        acc.conn.then(link => {
           q('.inv-status').textContent = `${acc.name || 'Player'} connected!`;
           q('.inv-out').classList.add('hidden');
           this.onHostLink(link);
-        }).catch(() => { q('.inv-status').textContent = `${acc.name || 'Player'} did not connect (code expired). Ask them for a new join code.`; });
+        }).catch(() => { q('.inv-status').textContent = `${acc.name || 'Player'} did not connect (link expired). Ask them for a new join link.`; });
       } catch (e) { q('.inv-status').textContent = e.message; }
     };
+    root._accept = accept;
+    q('.inv-accept').onclick = () => accept(q('.inv-in').value.trim());
   }
 
   onHostLink(link) {
@@ -162,9 +224,9 @@ export class Online {
     $('#btn-make-join').disabled = true;
     try {
       this.pending = await createJoinCode(this.app.names().p1);
-      $('#join-code-out').value = this.pending.code;
+      $('#join-code-out').value = this.pending.link;
       $('#join-step2').classList.remove('hidden');
-      this.status('Send this JOIN code to the host, then paste their REPLY code below.');
+      this.status('Send this link to the host. When they send a reply link back, just click it.');
     } catch (e) { this.status('Could not create a code: ' + e.message); }
     $('#btn-make-join').disabled = false;
   }
@@ -173,7 +235,7 @@ export class Online {
   async finishJoin() {
     if (!this.pending) { this.status('Create a join code first.'); return; }
     const reply = $('#join-reply-in').value.trim();
-    if (!reply) { this.status('Paste the reply code from the host.'); return; }
+    if (!reply) { this.status('Click the reply link from the host, or paste it here.'); return; }
     this.status('Connecting…');
     try {
       const link = await this.pending.finish(reply);

@@ -135,6 +135,7 @@ table.lb th { color: #9aa5b5; font-weight: 600; font-size: 13px; }
 .check { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: #c9d1dc; font-size: 14px; }
 .row.tight { margin: 0; justify-content: flex-start; }
 .row.tight input { flex: 1; min-width: 0; }
+#join-code-out, .inv-reply { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; user-select: text; }
 .steps { display: flex; flex-direction: column; gap: 6px; }
 #ctp-invite-box { text-align: left; }
 button:disabled { opacity: .5; cursor: default; }

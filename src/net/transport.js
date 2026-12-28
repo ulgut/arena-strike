@@ -79,59 +79,140 @@ function waitIce(pc, ms = 3000) {
 }
 
 // ---------------------------------------------------------------- compact codes
-// Keep only the SDP lines WebRTC needs for a data-channel-only session, then deflate + base64url.
-function minifySdp(sdp) {
-  const keep = /^(v=|o=|s=|t=|a=group|a=msid-semantic|m=|c=|a=ice-ufrag|a=ice-pwd|a=ice-options|a=fingerprint|a=setup|a=mid|a=sctp-port|a=max-message-size|a=candidate)/;
-  return sdp.split(/\r?\n/).filter(l => keep.test(l) && !/ tcp /.test(l)).join('\r\n') + '\r\n';
+// Binary-pack only what WebRTC needs (ICE ufrag/pwd, DTLS fingerprint, UDP candidates) and rebuild
+// a minimal data-channel SDP on the other side. ~80 bytes -> ~110 base64url chars (vs ~2 KB of raw SDP).
+const ICE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const CTYPES = ['host', 'srflx', 'prflx', 'relay'];
+
+function packIceStr(out, str) {
+  out.push(str.length);
+  let acc = 0, bits = 0;
+  for (const ch of str) {
+    const v = ICE_CHARS.indexOf(ch);
+    if (v < 0) throw new Error('unsupported ICE char');
+    acc = (acc << 6) | v; bits += 6;
+    while (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); }
+  }
+  if (bits > 0) out.push((acc << (8 - bits)) & 255);
 }
-async function pack(obj) {
-  const bytes = new TextEncoder().encode(JSON.stringify(obj));
-  const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
-  const z = new Uint8Array(await new Response(cs).arrayBuffer());
-  let s = ''; for (const b of z) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function unpackIceStr(b, o) {
+  const len = b[o.i++]; let acc = 0, bits = 0, s = '';
+  while (s.length < len) {
+    if (bits < 6) { acc = (acc << 8) | b[o.i++]; bits += 8; }
+    bits -= 6; s += ICE_CHARS[(acc >> bits) & 63];
+  }
+  return s;
 }
-async function unpack(code) {
-  const clean = code.trim().replace(/\s+/g, '').replace(/^.*[#?]c=/, '');
-  const b64 = clean.replace(/-/g, '+').replace(/_/g, '/');
-  const bytes = Uint8Array.from(atob(b64 + '==='.slice((b64.length + 3) % 4)), c => c.charCodeAt(0));
-  const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return JSON.parse(await new Response(ds).text());
+
+function sdpToBytes(sdp, kind, name) {
+  const ufrag = /a=ice-ufrag:(\S+)/.exec(sdp)[1];
+  const pwd = /a=ice-pwd:(\S+)/.exec(sdp)[1];
+  const fp = /a=fingerprint:sha-256 (\S+)/i.exec(sdp)[1].split(':').map(h => parseInt(h, 16));
+  const out = [(1 << 4) | kind];
+  if (kind === 1) { const nb = new TextEncoder().encode((name || '').slice(0, 12)); out.push(nb.length, ...nb); }
+  packIceStr(out, ufrag); packIceStr(out, pwd);
+  out.push(...fp);
+  const cands = [];
+  const re = /a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ (\w+)/gi;
+  let m;
+  while ((m = re.exec(sdp))) {
+    const [, addr, port, typ] = m;
+    let ak, ab;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(addr)) { ak = 0; ab = addr.split('.').map(Number); }
+    else if (/^[0-9a-f-]{36}\.local$/i.test(addr)) { ak = 2; ab = addr.slice(0, 36).replace(/-/g, '').match(/../g).map(h => parseInt(h, 16)); }
+    else if (addr.includes(':')) {
+      ak = 1;
+      const parts = addr.split('::'), head = parts[0] ? parts[0].split(':') : [], tail = parts[1] ? parts[1].split(':') : [];
+      const groups = [...head, ...new Array(8 - head.length - tail.length).fill('0'), ...tail];
+      ab = groups.flatMap(g => { const v = parseInt(g || '0', 16); return [v >> 8, v & 255]; });
+    } else continue;
+    const ti = CTYPES.indexOf(typ); if (ti < 0) continue;
+    cands.push({ head: ti | (ak << 2), ab, port: +port });
+  }
+  // keep it short: prefer relay, srflx, then host; at most 5 candidates
+  cands.sort((a, b) => [3, 1, 2, 0].indexOf(b.head & 3) - [3, 1, 2, 0].indexOf(a.head & 3));
+  const picked = cands.slice(0, 5);
+  out.push(picked.length);
+  for (const c of picked) out.push(c.head, ...c.ab, c.port >> 8, c.port & 255);
+  return new Uint8Array(out);
+}
+
+function bytesToSdp(b) {
+  const o = { i: 1 };
+  const kind = b[0] & 15;
+  let name = '';
+  if (kind === 1) { const n = b[o.i++]; name = new TextDecoder().decode(b.slice(o.i, o.i + n)); o.i += n; }
+  const ufrag = unpackIceStr(b, o), pwd = unpackIceStr(b, o);
+  const fp = [...b.slice(o.i, o.i + 32)].map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(':'); o.i += 32;
+  const n = b[o.i++];
+  const lines = [];
+  for (let k = 0; k < n; k++) {
+    const head = b[o.i++], typ = CTYPES[head & 3], ak = head >> 2;
+    let addr;
+    if (ak === 0) { addr = [...b.slice(o.i, o.i + 4)].join('.'); o.i += 4; }
+    else if (ak === 1) { const g = []; for (let j = 0; j < 16; j += 2) g.push(((b[o.i + j] << 8) | b[o.i + j + 1]).toString(16)); addr = g.join(':'); o.i += 16; }
+    else { const h = [...b.slice(o.i, o.i + 16)].map(x => x.toString(16).padStart(2, '0')).join(''); addr = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}.local`; o.i += 16; }
+    const port = (b[o.i] << 8) | b[o.i + 1]; o.i += 2;
+    const prio = { host: 2122260223, srflx: 1686052607, prflx: 1845501695, relay: 41885439 }[typ] - k;
+    lines.push(`a=candidate:${k + 1} 1 udp ${prio} ${addr} ${port} typ ${typ}${typ === 'host' ? '' : ' raddr 0.0.0.0 rport 0'} generation 0`);
+  }
+  const sdp = ['v=0', `o=- ${Date.now()}${(Math.random() * 1e6) | 0} 2 IN IP4 127.0.0.1`, 's=-', 't=0 0', 'a=group:BUNDLE 0', 'a=msid-semantic: WMS',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', ...lines,
+    `a=ice-ufrag:${ufrag}`, `a=ice-pwd:${pwd}`, `a=fingerprint:sha-256 ${fp}`, `a=setup:${kind === 1 ? 'actpass' : 'active'}`,
+    'a=mid:0', 'a=sctp-port:5000', 'a=max-message-size:262144'].join('\r\n') + '\r\n';
+  return { kind, name, sdp };
+}
+
+const b64u = bytes => { let s = ''; for (const x of bytes) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = str => { const b = str.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(b + '==='.slice((b.length + 3) % 4)), c => c.charCodeAt(0)); };
+
+/** Accepts a bare code or a full link (…#join=CODE / …#reply=CODE). Returns { kind: 'join'|'reply', name, sdp }. */
+export function decodeCode(input) {
+  const m = /(?:join|reply|c)=([A-Za-z0-9_-]+)/.exec(input);
+  const code = (m ? m[1] : input).trim().replace(/[^A-Za-z0-9_-]/g, '');
+  let r;
+  try { r = bytesToSdp(unb64u(code)); } catch { throw new Error('That code looks incomplete — send the whole link/code.'); }
+  if (r.kind !== 1 && r.kind !== 2) throw new Error('Not an Arena Strike code.');
+  return { kind: r.kind === 1 ? 'join' : 'reply', name: r.name, sdp: r.sdp };
+}
+
+/** Link for a code that opens the game and delivers the code automatically. */
+export function codeLink(kind, code) {
+  const base = location.origin + location.pathname.replace(/index\.html$/, '');
+  return `${base}#${kind}=${code}`;
 }
 
 // ---------------------------------------------------------------- manual signaling API
-/** Joiner step 1: create a JOIN code. Returns { code, finish(replyCode) -> Promise<Link>, cancel() } */
+/** Joiner step 1: create a JOIN code. Returns { code, link, finish(replyCodeOrLink) -> Promise<Link>, cancel() } */
 export async function createJoinCode(name) {
   const pc = new RTCPeerConnection(rtcConfig());
   const link = new Link(pc);
   await pc.setLocalDescription(await pc.createOffer());
   await waitIce(pc);
-  const code = await pack({ t: 'j', v: 1, n: name, s: minifySdp(pc.localDescription.sdp) });
+  const code = b64u(sdpToBytes(pc.localDescription.sdp, 1, name));
   return {
-    code,
-    async finish(replyCode) {
-      let a;
-      try { a = await unpack(replyCode); } catch { throw new Error('That reply code looks incomplete — copy the whole thing.'); }
-      if (a.t !== 'r') throw new Error('That is not a REPLY code (it should come from the host).');
-      await pc.setRemoteDescription({ type: 'answer', sdp: a.s });
+    code, link: codeLink('join', code),
+    async finish(reply) {
+      const a = decodeCode(reply);
+      if (a.kind !== 'reply') throw new Error('That is a JOIN code — you need the REPLY from the host.');
+      await pc.setRemoteDescription({ type: 'answer', sdp: a.sdp });
       return Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => rej(new Error(
-        'Could not open a direct connection. Make sure the host pasted YOUR latest join code. Across different networks STUN must be on (Controls → Network); some strict networks also need a TURN relay.')), 20000))]);
+        'Could not open a direct connection. Make sure the host used YOUR latest join link. Across different networks STUN must be on (Controls → Network); some strict networks also need a TURN relay.')), 20000))]);
     },
     cancel() { try { pc.close(); } catch { /* ignore */ } },
   };
 }
 
-/** Host: accept a JOIN code. Returns { name, code (REPLY code), link: Promise<Link> } */
-export async function acceptJoinCode(joinCode) {
-  let o;
-  try { o = await unpack(joinCode); } catch { throw new Error('That join code looks incomplete — copy the whole thing.'); }
-  if (o.t !== 'j') throw new Error('That is not a JOIN code.');
+/** Host: accept a JOIN code/link. Returns { name, code, link (reply link), conn: Promise<Link> } */
+export async function acceptJoinCode(joinCodeOrLink) {
+  const o = decodeCode(joinCodeOrLink);
+  if (o.kind !== 'join') throw new Error('That is a REPLY code — the host needs your friend\'s JOIN link.');
   const pc = new RTCPeerConnection(rtcConfig());
   const link = new Link(pc);
-  await pc.setRemoteDescription({ type: 'offer', sdp: o.s });
+  await pc.setRemoteDescription({ type: 'offer', sdp: o.sdp });
   await pc.setLocalDescription(await pc.createAnswer());
   await waitIce(pc);
-  const code = await pack({ t: 'r', v: 1, s: minifySdp(pc.localDescription.sdp) });
-  const opened = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 120000))]);
-  return { name: o.n, code, link: opened };
+  const code = b64u(sdpToBytes(pc.localDescription.sdp, 2));
+  const conn = Promise.race([link.opened, new Promise((_, rej) => setTimeout(() => { pc.close(); rej(new Error('timeout')); }, 120000))]);
+  return { name: o.name, code, link: codeLink('reply', code), conn };
 }

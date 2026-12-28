@@ -25,6 +25,7 @@ let lastT = performance.now();
 export const app = {
   get renderer() { return renderer; }, get input() { return input; }, get hud() { return hud; },
   cfg, startSession, endSession, showScreen, handleEvents, showEnd, names,
+  showPauseOverlay: () => showPauseOverlay(),
 };
 
 async function boot() {
@@ -57,6 +58,29 @@ function names() {
 }
 
 // ----------------------------------------------------------------------------- loop
+// Background tabs pause requestAnimationFrame. A host (or online client) must keep simulating/networking
+// when its tab is hidden, so a Web Worker timer (not throttled like main-thread timers) drives
+// frames without rendering while hidden.
+let bgWorker = null, bgLast = 0;
+function startBackgroundTicker() {
+  if (bgWorker) return;
+  const src = 'let iv=null;onmessage=e=>{clearInterval(iv);if(e.data>0)iv=setInterval(()=>postMessage(0),e.data)}';
+  bgWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  bgWorker.onmessage = () => {
+    if (!document.hidden || !session || session.pausable) return;
+    const t = performance.now();
+    const dt = Math.min(0.1, (t - bgLast) / 1000);
+    bgLast = t;
+    try { session.frame(dt); } catch (e) { console.error(e); }
+  };
+}
+document.addEventListener('visibilitychange', () => {
+  startBackgroundTicker();
+  bgLast = performance.now();
+  bgWorker.postMessage(document.hidden ? 1000 / 30 : 0);
+  if (!document.hidden) lastT = performance.now();
+});
+
 function loop(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000);
   lastT = t;

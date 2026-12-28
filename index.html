@@ -75,21 +75,21 @@
     <section id="scr-online" class="panel hidden">
       <h2>Online — one player per computer</h2>
       <p class="sub">Direct peer-to-peer WebRTC, no servers. The host's computer runs the match + bots and relays to everyone.
-        Works on the same Wi-Fi or across town. You connect by swapping two codes (text them, Discord, AirDrop…).</p>
+        Works on the same Wi-Fi or across town. You connect by swapping two short links (iMessage, AirDrop, Discord…). Clicking a link does the rest.</p>
       <div class="grid2">
         <div class="card-box">
           <h3>Host a game</h3>
-          <p class="fine">Open a lobby. Friends send you their JOIN code; you send back a REPLY code.</p>
+          <p class="fine">Open a lobby. Friends send you a join link — click it, and send back the reply link.</p>
           <button id="btn-host" class="primary">Host a game</button>
         </div>
         <div class="card-box">
           <h3>Join a game</h3>
-          <button id="btn-make-join" class="primary">1. Create my join code</button>
-          <textarea id="join-code-out" readonly placeholder="your JOIN code appears here — send it to the host"></textarea>
-          <button id="copy-join">Copy join code</button>
+          <button id="btn-make-join" class="primary">1. Create my join link</button>
+          <input id="join-code-out" readonly placeholder="your join link appears here">
+          <div class="row tight"><button id="share-join" class="primary">Share link</button><button id="copy-join">Copy</button></div>
           <div id="join-step2" class="hidden">
-            <textarea id="join-reply-in" placeholder="2. paste the host's REPLY code here"></textarea>
-            <button id="btn-join" class="primary">3. Connect</button>
+            <p class="fine"><b>2.</b> When the host sends back a reply link, <b>just click it</b>. (Or paste it:)</p>
+            <div class="row tight"><input id="join-reply-in" placeholder="reply link or code"><button id="btn-join" class="primary">Connect</button></div>
           </div>
         </div>
       </div>
