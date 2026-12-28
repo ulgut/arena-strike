@@ -227,7 +227,7 @@ export class Hud {
         const killer = p.killedBy && state.players.get(p.killedBy);
         const t = Math.max(0, (p.respawnAt ?? state.time) - state.time);
         const pref = localStorage.getItem('fpsg1.ins') || 'heli';
-        const picker = `<div class="insrow">${INSERTIONS.map((it, i) => `<div class="ins ${it.id === pref ? 'on' : ''}"><kbd>${i + 1}</kbd> ${it.icon} ${it.label}<small>${it.desc}</small></div>`).join('')}</div>`;
+        const picker = `<div class="insrow">${INSERTIONS.map((it, i) => `<div class="ins ${it.id === pref ? 'on' : ''}" data-ins="${it.id}"><kbd>${i + 1}</kbd> ${it.icon} ${it.label}<small>${it.desc}</small></div>`).join('')}</div>`;
         set(v, 'death', v.death, `<div class="big">ELIMINATED</div>${killer ? `<div>by <span style="color:${TEAMS[killer.team].css}">${esc(killer.name)}</span></div>` : ''}<div class="rs">${state.over ? '' : 'Redeploying in ' + t.toFixed(1)}</div>${state.over ? '' : picker}`);
         v.death.classList.remove('hidden');
       } else v.death.classList.add('hidden');

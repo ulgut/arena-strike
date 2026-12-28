@@ -181,3 +181,34 @@ button:disabled { opacity: .5; cursor: default; }
 .vhud.cine .minimap, .vhud.cine .bottom-left, .vhud.cine .bottom-right, .vhud.cine .xhair, .vhud.cine .streak { opacity: 0; transition: opacity .4s; }
 .cinetitle { font-size: 30px; font-weight: 900; letter-spacing: 6px; color: #fff; }
 .ridebar { top: auto; bottom: 14%; z-index: 3; }
+
+/* ---------- touch controls (phones / tablets, landscape) ---------- */
+#touch { position: fixed; inset: 0; z-index: 12; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tstick { position: absolute; left: 6%; bottom: 12%; width: 120px; height: 120px; border-radius: 50%; background: #ffffff14; border: 2px solid #ffffff33; opacity: .55; }
+.tstick.on { opacity: .9; }
+.tknob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: #ffffff55; }
+.tbtn { position: absolute; border-radius: 50%; background: #0007; border: 2px solid #ffffff40; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+.tbtn.on { background: #ff6a3daa; border-color: #ff8a5c; }
+.tbtn[data-b="fire"] { background: #c0392b88; }
+.tbtn[data-b="bail"] { display: none; }
+#touch.invehicle .tbtn[data-b="bail"] { display: flex; background: #e67e22aa; }
+#touch.invehicle .tbtn[data-b="aim"], #touch.invehicle .tbtn[data-b="crouch"], #touch.invehicle .tbtn[data-b="reload"], #touch.invehicle .tbtn[data-b="swap"] { display: none; }
+body.touchmode .witem, body.touchmode .ins { pointer-events: auto; }
+body.touchmode .wheel { pointer-events: auto; }
+#rotate { z-index: 40; background: #0b0d12f2; }
+/* compact HUD + menus on short landscape screens (phones) */
+@media (max-height: 520px) {
+  h1 { font-size: 34px; }
+  .panel { padding: 14px 18px; }
+  .big-buttons button { padding: 9px 12px; font-size: 15px; }
+  .minimap { width: 110px; height: 110px; top: 54px; }
+  .streak, #comms { display: none; }
+  #scorebar { transform: translateX(-50%) scale(.8); transform-origin: top center; }
+  .hpnum { font-size: 26px; } .ammo { font-size: 28px; } .bars { width: 140px; }
+  .bottom-right { right: auto; left: 50%; transform: translateX(-50%); bottom: 4px; text-align: center; } .bottom-left { left: 24%; bottom: 8px; }
+  .wname { display: none; }
+  .gadgets, .slots { display: none; }
+  #killfeed { top: 50px; transform: scale(.85); transform-origin: top right; }
+  .wheel { width: 300px; height: 300px; }
+  .dropbar .big { font-size: 16px; }
+}

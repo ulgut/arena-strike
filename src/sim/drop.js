@@ -55,7 +55,7 @@ export function dropStep(world, p, inp, now, dt, heli, speedMul = 1) {
   p.agl = p.y - world.groundBelow(p.x, p.y, p.z);
   if (p.drop === 'free') {
     const pullAt = p.chuteAGL ?? AUTO_CHUTE_AGL;
-    if ((inp.jump && now - p.dropT > 0.2) || p.agl < pullAt) { p.drop = 'chute'; p.dropT = now; p.chuteEv = true; }
+    if (((inp.jump || inp.chute) && now - p.dropT > 0.2) || p.agl < pullAt) { p.drop = 'chute'; p.dropT = now; p.chuteEv = true; inp.chute = false; }
   }
   const control = p.drop === 'chute';
   movePlayer(world, p, control ? inp.fwd || 0 : 0, control ? inp.strafe || 0 : 0, false, dt, speedMul, false);

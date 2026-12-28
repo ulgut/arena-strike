@@ -2,6 +2,7 @@
 import { Renderer } from './client/render.js';
 import { Input, P1Controller, HELP, latch, insertionPref } from './client/input.js';
 import { INSERTIONS } from './sim/vehicles.js';
+import { TouchControls, hasTouch, setupOrientation, goFullscreenLandscape } from './client/touch.js';
 import { Hud, scoreboardHTML } from './client/hud.js';
 import { initAudio, sfx, setVolume } from './client/audio.js';
 import { recordMatch, boardRows, clearBoard } from './client/leaderboard.js';
@@ -40,6 +41,9 @@ async function boot() {
     return;
   }
   input = new Input(renderer.canvas);
+  input.touch = new TouchControls($('#touch'));
+  setupOrientation($('#rotate'));
+  if (hasTouch()) { document.body.classList.add('is-touch'); $('#ctp-resume').textContent = 'Tap to play'; }
   hud = new Hud($('#hud'));
   online = new Online(app);
   $('#gpu-info').textContent = `Graphics backend: ${renderer.backend}`;
@@ -47,7 +51,7 @@ async function boot() {
   showcase(cfg.mapId);
   input.onLockChange = locked => {
     if (!session) return;
-    if (locked || session.state.over) return;
+    if (locked || session.state.over || hasTouch()) return;
     if (session.pausable) pause(true); else showPauseOverlay();
   };
   addEventListener('keydown', e => {
@@ -93,6 +97,12 @@ function loop(t) {
     renderer.update(st, dt);
     hud.update(st, dt);
     hud.updateGlobal(st);
+    if (input.touch.active) {
+      const me = st.players.get(session.localIds[0]);
+      input.touch.setVehicle(me && me.ride && me.ride.phase === 'drive');
+      // let taps reach the death-screen insertion picker / the comms wheel underneath
+      input.touch.root.style.pointerEvents = (me && !me.alive) || input.touch.wheel ? 'none' : '';
+    }
     const ctrls = session.locals ? session.locals.map(l => l.ctrl) : [session.ctrl];
     ctrls.forEach((c, i) => hud.drawWheel(i, c && c.wheel));
     // nuke siren once a second during the countdown
@@ -143,6 +153,7 @@ function startSession(s) {
   hud.feed = [];
   $('#killfeed').innerHTML = '';
   initAudio();
+  input.touch.setActive(hasTouch());
   if (s.pausable) pause(true, true);
   else { showPauseOverlay(); $('#ctp-title').textContent = 'Match started!'; $('#ctp-resume').textContent = 'Click to play'; $('#ctp-help').innerHTML = s.helpText || ''; }
 }
@@ -152,6 +163,7 @@ function endSession(toScreen = 'main') {
   session = null;
   input.enabled = false;
   input.unlock();
+  input.touch.setActive(false);
   $('#hud').classList.add('hidden');
   $('#clicktoplay').classList.add('hidden');
   $('#netinfo').textContent = '';
@@ -368,7 +380,7 @@ function setupMenu() {
   $('#ctp-resume').onclick = () => {
     if (!session) return;
     initAudio();
-    input.lock();
+    if (hasTouch()) goFullscreenLandscape(); else input.lock();
     if (session.pausable) pause(false);
     $('#clicktoplay').classList.add('hidden');
   };

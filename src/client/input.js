@@ -83,7 +83,7 @@ export function aimMode() {
 
 // One-shot actions survive until a simulation tick consumes them (frames can run with zero ticks).
 export function latch(prev, inp) {
-  if (prev) for (const k of ['gren', 'cam', 'cmd', 'emote']) if (prev[k] && !inp[k]) inp[k] = prev[k];
+  if (prev) for (const k of ['gren', 'cam', 'cmd', 'emote', 'chute']) if (prev[k] && !inp[k]) inp[k] = prev[k];
   return inp;
 }
 
@@ -104,8 +104,10 @@ export class P1Controller {
     const inp = { fwd: 0, strafe: 0, jump: false, fire: false, zoom: false, crouch: false, reload: false, swap: false };
 
     // ---- radial wheels (hold T = commands, hold B = emotes): mouse picks a slice, release to send
+    const T = I.touch && I.touch.active ? I.touch : null;
     const held = Object.keys(WHEEL_KEYS).find(k => I.k(k));
     if (held && !this.wheel) this.wheel = { kind: WHEEL_KEYS[held], key: held, x: 0, y: 0, sel: -1 };
+    if (T && T.wheel && !this.wheel) this.wheel = { kind: T.wheel === 'cmd' ? 'cmd' : 'emote', key: null, x: 0, y: 0, sel: -1 };
     if (this.wheel) {
       const w = this.wheel;
       w.x += I.mouse.dx; w.y += I.mouse.dy;
@@ -114,8 +116,11 @@ export class P1Controller {
       for (let i = 0; i < 8; i++) if (I.tap('Digit' + (i + 1))) { w.sel = i; w.done = true; }
       if (r > 25) w.sel = ((Math.round(Math.atan2(w.x, -w.y) / (Math.PI / 4)) % 8) + 8) % 8;
       I.mouse.dx = I.mouse.dy = 0;
+      if (T && T.wheelPick != null) { w.sel = T.wheelPick; w.done = true; T.wheelPick = null; }
       const click = I.tap('Mouse0') || I.tap('Mouse2');
-      if (!I.k(w.key) || click || w.done) {
+      const open = w.key ? I.k(w.key) : !!(T && T.wheel);
+      if (!open || click || w.done) {
+        if (T) T.wheel = null;
         if (w.sel >= 0) { if (w.kind === 'cmd') inp.cmd = COMMANDS[w.sel].id; else inp.emote = EMOTES[w.sel].id; }
         this.wheel = null;
         I.mouse.b0 = false; I.mouse.b2 = false;
@@ -125,7 +130,9 @@ export class P1Controller {
     // ---- aim
     if (!this.wheel) {
       const tapped2 = I.tap('Mouse2'), tappedE = I.tap('KeyE');
-      if (mode === 'hold') this.ads = I.mouse.b2 || I.k('KeyE');
+      if (mode === 'hold') this.ads = I.mouse.b2 || I.k('KeyE') || !!(T && T.aim);
+      else if (T && T.aim !== this.tAim) { this.ads = T.aim; }
+      if (T) this.tAim = T.aim;
       else if (mode === 'toggle') { if (tapped2 || tappedE) this.ads = !this.ads; }
       else {
         if (tapped2) { if (!this.ads) { this.ads = true; this.b2Aims = true; } }
@@ -134,13 +141,14 @@ export class P1Controller {
       }
     }
     if (ws?.id !== this.adsWeapon) { this.ads = false; this.adsWeapon = ws?.id; }
-    if (!p.alive || (ws && ws.reloadUntil)) this.ads = false;
+    if (!p.alive || (ws && ws.reloadUntil)) { this.ads = false; if (T) T.aim = false; }
 
     // ---- look
     const zoomF = p.zoom && def ? 1 / (def.zoom || def.ads || 1) : 1;
     const s = 0.0022 * I.sens * zoomF;
     p.yaw -= I.mouse.dx * s;
     p.pitch -= I.mouse.dy * s;
+    if (T) { p.yaw -= T.look.dx * s * 2.4; p.pitch -= T.look.dy * s * 2.4; T.look.dx = T.look.dy = 0; }
     I.mouse.dx = I.mouse.dy = 0;
 
     // ---- crouch: hold Left Shift or tap C
@@ -151,6 +159,7 @@ export class P1Controller {
       inp.fwd = (I.k('KeyW') ? 1 : 0) - (I.k('KeyS') ? 1 : 0);
       inp.strafe = (I.k('KeyD') ? 1 : 0) - (I.k('KeyA') ? 1 : 0);
       inp.jump = I.k('Space');
+      if (I.tap('Space') && p.drop === 'free') inp.chute = true;   // pull the parachute (latched so a quick tap is never lost)
       const trackpadFire = mode === 'trackpad' && this.ads && I.mouse.b2 && !this.b2Aims;
       inp.fire = I.mouse.b0 || (!p.ride && I.k('KeyF')) || trackpadFire;
       inp.bail = !!p.ride && I.tap('KeyF');
@@ -160,10 +169,19 @@ export class P1Controller {
       if (I.k('Digit2') && p.cur !== 1) inp.swap = true;
       inp.gren = I.tap('KeyG');
       inp.cam = I.tap('KeyV');
+      if (T) {
+        inp.fwd = Math.max(-1, Math.min(1, inp.fwd - T.move.y)); inp.strafe = Math.max(-1, Math.min(1, inp.strafe + T.move.x));
+        const tj = T.tap('jump');
+        inp.fire = inp.fire || T.held.fire; inp.jump = inp.jump || tj;
+        if (tj && p.drop === 'free') inp.chute = true; inp.reload = inp.reload || T.tap('reload');
+        inp.swap = inp.swap || T.tap('swap'); inp.gren = inp.gren || T.tap('gren'); inp.cam = inp.cam || T.tap('cam');
+        inp.bail = inp.bail || T.tap('bail');
+      }
     }
     if (!p.alive) for (let i = 0; i < INSERTIONS.length; i++) if (I.tap('Digit' + (i + 1))) { inp.ins = INSERTIONS[i].id; localStorage.setItem('fpsg1.ins', inp.ins); }
     inp.zoom = this.ads;
-    inp.crouch = this.crouchT || I.k('ShiftLeft');
+    inp.crouch = this.crouchT || I.k('ShiftLeft') || !!(T && T.crouch);
+    if (T && !p.alive) { for (const it of INSERTIONS) if (T.tap('ins:' + it.id)) { inp.ins = it.id; localStorage.setItem('fpsg1.ins', it.id); } }
     I.mouse.wheel = 0;
     I.tap('Mouse0');
     const pads = I.gamepads();

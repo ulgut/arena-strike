@@ -7,7 +7,7 @@ import { movePlayer } from '../sim/movement.js';
 import { WEAPONS, defaultLoadout, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
 import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP } from '../sim/constants.js';
 import { dropStep, DROP_CODE, DROP_NAME } from '../sim/drop.js';
-import { P1Controller, HELP, insertionPref } from '../client/input.js';
+import { P1Controller, HELP, insertionPref, latch } from '../client/input.js';
 import { measure, samplePath, driveStep, SPEC } from '../sim/vehicles.js';
 
 const INTERP = 0.1;      // seconds of interpolation delay for remote players
@@ -178,7 +178,8 @@ export class ClientSession {
   frame(dt) {
     const me = this.me;
     const t = this.time;
-    const inp = this.ctrl.poll(me, dt);
+    const inp = latch(this.lastInp, this.ctrl.poll(me, dt));
+    this.lastInp = inp;
     if (inp.ins) this.setInsertion(inp.ins);
     if (me.alive && !this.over) {
       // substep movement for stable collisions
