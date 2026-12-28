@@ -332,7 +332,7 @@ export class Renderer {
       if (setSoldierGun(o, wid(p)) && a.layer != null) o.userData.gun.traverse(x => x.layers.set(a.layer));
       const shownDead = !p.alive || (this.forceDead && this.forceDead.has(p.id));   // victory cinematic: fallen enemies
       if (!shownDead) {
-        a.deadT = 0;
+        a.deadT = 0; a.falling = false; a.fallY = null;
         o.visible = true;
         const ip = interp(p, alpha);
         o.position.set(ip.x, ip.y, ip.z);
@@ -408,11 +408,30 @@ export class Renderer {
         u.bodyMat.emissive.setHex(prot ? 0xffffff : 0x000000);
         u.bodyMat.emissiveIntensity = prot ? 0.25 + 0.2 * Math.sin(time * 20) : 0;
       } else {
+        if (a.deadT === 0) {
+          // killed in the air: the body drops, and an open parachute detaches and drifts down on its own
+          a.fallY = o.position.y; a.fallV = 0;
+          const gy = state.world ? state.world.groundBelow(p.x, o.position.y + 0.5, p.z) : p.y;
+          a.falling = o.position.y > gy + 1.5;
+          if (a.chute && a.chuteOpen > 0.2) {
+            const c = a.chute; c.updateWorldMatrix(true, false);
+            const wp = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
+            o.remove(c); c.position.copy(wp); c.rotation.set(0, o.rotation.y, 0.2); this.scene.add(c);
+            (this.looseChutes ||= []).push({ c, t: 0, ground: state.world ? state.world.groundBelow(wp.x, wp.y, wp.z) : 0 });
+            a.chute = null; a.chuteOpen = 0;
+          }
+        }
         a.deadT += dt;
         const k = Math.min(1, a.deadT / 0.45);
         o.rotation.x = -k * Math.PI / 2 * 0.95;
-        if (p.alive) o.position.set(p.x, p.y + k * 0.25, p.z); else o.position.y = p.y + k * 0.25;
-        o.visible = a.deadT < 3 || !!this.keepCorpses;
+        if (a.falling) {
+          const gy = state.world ? state.world.groundBelow(p.x, a.fallY + 0.5, p.z) : p.y;
+          a.fallV += 24 * dt; a.fallY = Math.max(gy, a.fallY - a.fallV * dt);
+          o.position.set(p.x, a.fallY + 0.25, p.z);
+          o.rotation.z += dt * 3;                       // tumbling
+          if (a.fallY <= gy + 0.01) { a.falling = false; a.deadT = Math.min(a.deadT, 0.5); o.rotation.z = 0; }
+        } else if (p.alive) o.position.set(p.x, p.y + k * 0.25, p.z); else o.position.y = (a.fallY != null && a.fallY < p.y - 1 ? a.fallY : p.y) + k * 0.25;
+        o.visible = a.falling || a.deadT < 3 || !!this.keepCorpses;
         o.userData.shield.visible = false; o.userData.aura.visible = false;
       }
       if (this.hideIds && this.hideIds.has(p.id)) o.visible = false;   // boarded the extraction heli
@@ -459,6 +478,16 @@ export class Renderer {
       b.ring.scale.setScalar(b.r * (0.3 + k * 2.2)); b.ring.material.opacity = Math.max(0, 0.8 * (1 - k * 3));
     }
     this.shake *= Math.exp(-dt * 6);
+    if (this.looseChutes) {
+      for (const lc of this.looseChutes) {
+        lc.t += dt;
+        const c = lc.c;
+        if (c.position.y > lc.ground + 0.3) { c.position.y -= dt * 3.2; c.position.x += Math.sin(lc.t * 1.3) * dt * 0.8; c.rotation.z = 0.25 + Math.sin(lc.t * 1.7) * 0.15; c.rotation.y += dt * 0.3; }
+        else { lc.down = (lc.down || 0) + dt; c.scale.y = Math.max(0.05, 1 - lc.down * 0.8); }
+      }
+      for (const lc of this.looseChutes) if ((lc.down || 0) > 3 || lc.t > 40) this.scene.remove(lc.c);
+      this.looseChutes = this.looseChutes.filter(lc => !((lc.down || 0) > 3 || lc.t > 40));
+    }
     // effects
     for (const t of this.tracers) if (t.life > 0) {
       t.life -= dt; t.m.material.opacity = Math.max(0, t.life / 0.07) * 0.9;
