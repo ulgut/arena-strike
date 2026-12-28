@@ -11,7 +11,10 @@ export function initAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 6; comp.attack.value = 0.002; comp.release.value = 0.15;
+  comp.threshold.value = -10; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.25;
+  // browsers can suspend/interrupt audio (tab switch, device change): resume on the next interaction/visibility
+  const resume = () => { if (ctx.state !== 'running') ctx.resume(); };
+  addEventListener('pointerdown', resume); addEventListener('keydown', resume); document.addEventListener('visibilitychange', resume);
   master = ctx.createGain();
   master.gain.value = +(localStorage.getItem('fpsg1.vol') ?? 0.6);
   comp.connect(master); master.connect(ctx.destination);
@@ -31,7 +34,7 @@ export function initAudio() {
   }
   reverb = ctx.createConvolver(); reverb.buffer = ir;
   reverbIn = ctx.createGain(); reverbIn.gain.value = 1;
-  const rvOut = ctx.createGain(); rvOut.gain.value = 0.55;
+  const rvOut = ctx.createGain(); rvOut.gain.value = 0.4;
   reverbIn.connect(reverb); reverb.connect(rvOut); rvOut.connect(comp);
   shaper = ctx.createWaveShaper();
   const curve = new Float32Array(1024);
@@ -49,7 +52,7 @@ function chain(vol, pan, dist, wet) {
   let out = lp;
   if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); lp.connect(p); out = p; }
   out.connect(comp);
-  const send = ctx.createGain(); send.gain.value = wet * (1 + dist / 25); out.connect(send); send.connect(reverbIn);
+  const send = ctx.createGain(); send.gain.value = wet * Math.min(1.8, 1 + dist / 40); out.connect(send); send.connect(reverbIn);   // capped: distant fire used to flood the reverb
   return g;
 }
 
@@ -109,11 +112,20 @@ function gunshot(w, vol, pan, dist) {
 }
 
 /** dist in meters, pan -1..1 */
+// Voice limiting: never more than MAX_VOICES sounds at once; faint far-away ones are dropped first.
+const MAX_VOICES = 32;
+const VOICE_LEN = { shot: 0.7, boom: 2, jet: 4, chopper: 3, siren: 1, nuke: 5, wind: 1.6 };
+let voices = 0;
 export function sfx(name, { dist = 0, pan = 0, w } = {}) {
   if (!ctx) return;
+  if (ctx.state !== 'running') ctx.resume();
   const t = ctx.currentTime + 0.001;
   const att = 1 / (1 + dist / 18);
-  if (att < 0.02) return;
+  if (att < 0.04) return;
+  const important = dist < 25 || ['kill', 'hit', 'head', 'power', 'nuke', 'siren', 'win', 'lose', 'pickup', 'reload', 'click', 'dual', 'comms', 'beep', 'chute', 'land'].includes(name);
+  if (voices >= MAX_VOICES && !important) return;
+  if (voices >= MAX_VOICES * 1.5) return;
+  voices++; setTimeout(() => { voices--; }, (VOICE_LEN[name] || 0.4) * 1000);
   if (name === 'shot') { gunshot(w, att, pan, dist); return; }
   const o = chain(att, pan, dist, 0.25);
   switch (name) {
@@ -164,8 +176,8 @@ export function sfx(name, { dist = 0, pan = 0, w } = {}) {
     }
     case 'chopper': {
       // rotor "whup-whup" for a few seconds
-      for (let i = 0; i < 40; i++) noise(o, t + i * 0.13, 0.09, { type: 'lowpass', f: 260, vol: 0.9 * Math.min(1, (40 - i) / 12), attack: 0.01 });
-      noise(o, t, 5, { type: 'bandpass', f: 1800, q: 0.5, vol: 0.06, attack: 0.5 });
+      if (dist > 140) break;
+      for (let i = 0; i < 20; i++) noise(o, t + i * 0.13, 0.09, { type: 'lowpass', f: 260, vol: 0.8 * Math.min(1, (20 - i) / 8), attack: 0.01 });
       break;
     }
     case 'wind': noise(o, t, 1.6, { type: 'bandpass', f: 600, q: 0.4, vol: 0.35, attack: 0.3, f2: 300 }); break;
