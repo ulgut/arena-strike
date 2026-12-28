@@ -4,6 +4,7 @@ import { getTexture, radialSprite, textSprite } from './textures.js';
 import { makeSoldier, setSoldierGun, makeGun, makePickup } from './models.js';
 import { EYE_H, TEAMS } from '../sim/constants.js';
 import { WEAPONS } from '../sim/weapons.js';
+import { sfx } from './audio.js';
 
 const MAT_DEFAULTS = {
   concrete: { tint: 0xb8bcc0, scale: 4, rough: 0.92 },
@@ -225,10 +226,10 @@ export class Renderer {
         this.scene.add(a.obj);
         this.avatars.set(p.id, a);
         const li = localIdx.get(p.id);
-        if (li != null) a.obj.traverse(o => o.layers.set(1 + li));
+        if (li != null) { a.layer = 1 + li; a.obj.traverse(o => o.layers.set(a.layer)); }
       }
       const o = a.obj;
-      setSoldierGun(o, wid(p));
+      if (setSoldierGun(o, wid(p)) && a.layer != null) o.userData.gun.traverse(x => x.layers.set(a.layer));
       if (p.alive) {
         a.deadT = 0;
         o.visible = true;
@@ -322,8 +323,9 @@ export class Renderer {
         cam.rotation.set(-0.5 * k, p.yaw, 0);
       }
     }
-    const zoomed = p.alive && p.zoom && WEAPONS[w].zoom;
-    const targetF = zoomed ? WEAPONS[w].zoom : 1;
+    const def = WEAPONS[w];
+    const aiming = p.alive && p.zoom;
+    const targetF = aiming ? (def.zoom || def.ads || 1) : 1;
     v.zoomF += (targetF - v.zoomF) * Math.min(1, dt * 14);
     const fov = 75 / v.zoomF;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
@@ -336,17 +338,44 @@ export class Renderer {
       v.vmRoot.add(v.gun); v.gunId = w;
       v.swapT = 0.3;
     }
-    v.vmRoot.visible = p.alive && v.zoomF < 1.5;
+    // sniper scope hides the gun; other guns aim down sights
+    v.vmRoot.visible = p.alive && !(def.zoom && v.zoomF > 1.5);
+    v.ads = (v.ads || 0) + ((aiming && !def.zoom ? 1 : 0) - (v.ads || 0)) * Math.min(1, dt * 16);
     const speed = Math.hypot(p.vx || 0, p.vz || 0);
     v.bobT += dt * (p.onGround ? speed * 1.3 : 0);
-    const bob = Math.min(1, speed / 7);
+    const bob = Math.min(1, speed / 7) * (1 - v.ads * 0.8);
     v.kick *= Math.exp(-dt * 14);
-    const ws = p.weapons ? p.weapons[p.cur] : null;
-    const reloading = ws && ws.reloadUntil > time;
     v.swapT = Math.max(0, (v.swapT || 0) - dt);
-    const dip = (reloading ? 0.18 : 0) + v.swapT * 0.8;
-    v.vmRoot.position.set(0.19 + Math.sin(v.bobT) * 0.01 * bob, -0.16 - Math.abs(Math.cos(v.bobT)) * 0.01 * bob - dip, -0.36 + v.kick * 0.05);
-    v.vmRoot.rotation.set(v.kick * 0.25 + (reloading ? -0.5 : 0), 0, reloading ? 0.4 : 0);
+
+    // reload animation: tilt + lower, magazine drops out and slides back in (shotgun: pump strokes)
+    const ws = p.weapons ? p.weapons[p.cur] : null;
+    const reloading = !!(ws && ws.reloadUntil > time && p.alive);
+    let rt = 0;
+    if (reloading) rt = Math.min(1, Math.max(0, 1 - (ws.reloadUntil - time) / def.reload));
+    if (reloading && !v.wasReloading) sfx('reload');
+    v.wasReloading = reloading;
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const env = reloading ? sm(0, 0.18, rt) * (1 - sm(0.82, 1, rt)) : 0;
+    const u = v.gun.userData;
+    if (u.mag) {
+      u.mag.position.copy(u.magHome);
+      u.mag.visible = true;
+      if (reloading) {
+        if (u.pump) u.mag.position.z += Math.max(0, Math.sin(rt * Math.PI * 8)) * 0.09 * env;
+        else {
+          const out = sm(0.2, 0.4, rt), back = sm(0.55, 0.75, rt);
+          u.mag.position.y -= 0.45 * (out - back);
+          u.mag.visible = !(out > 0.98 && back < 0.02);
+        }
+      }
+    }
+    const ads = v.ads;
+    const bx = 0.19 * (1 - ads), by = -0.16 + 0.062 * ads, bz = -0.36 - 0.07 * ads;
+    v.vmRoot.position.set(
+      bx + Math.sin(v.bobT) * 0.01 * bob + env * 0.03,
+      by - Math.abs(Math.cos(v.bobT)) * 0.01 * bob - v.swapT * 0.6 - env * 0.05,
+      bz + v.kick * (0.05 - ads * 0.02));
+    v.vmRoot.rotation.set(v.kick * (0.25 - ads * 0.15) + env * 0.35, env * 0.25, env * 0.55);
     if (v.flashT > 0) {
       v.flashT -= dt;
       v.flash.visible = v.flashT > 0 && v.vmRoot.visible;

@@ -114,10 +114,10 @@ export class Game {
       }
       if (p.ctrl === 'local' || p.ctrl === 'bot') {
         const inp = p.input;
-        const speedMul = p.power.speed > now ? 1.4 : 1;
+        const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1);
         movePlayer(this.world, p, inp.fwd || 0, inp.strafe || 0, !!inp.jump, dt, speedMul);
         const w = p.weapons[p.cur];
-        p.zoom = !!inp.zoom && w.id === 'sniper';
+        p.zoom = !!inp.zoom && now >= (p.swapUntil || 0) && !w.reloadUntil;
         if (!this.over) {
           let aim = forwardFrom(p.yaw, p.pitch);
           if (p.aimAssist) aim = this.assistAim(p, aim);

@@ -26,15 +26,16 @@ export function makeGun(id) {
   const mid = mat(0x454b55, { metalness: 0.5, roughness: 0.5 });
   const accent = mat(0x6b7f4a);
   const wood = mat(0x7a4a22, { roughness: 0.8 });
-  let muzzleZ = -0.5;
+  let muzzleZ = -0.5, mag = null;
+  const M = o => (mag = o);
   switch (id) {
     case 'pistol':
       g.add(mesh(box(0.05, 0.07, 0.2), dark, 0, 0, -0.06));
-      g.add(mesh(box(0.045, 0.12, 0.06), mid, 0, -0.08, 0.01));
+      g.add(M(mesh(box(0.045, 0.12, 0.06), mid, 0, -0.08, 0.01)));
       muzzleZ = -0.17; break;
     case 'smg':
       g.add(mesh(box(0.06, 0.09, 0.36), dark, 0, 0, -0.12));
-      g.add(mesh(box(0.04, 0.2, 0.05), mid, 0, -0.13, -0.14));
+      g.add(M(mesh(box(0.04, 0.2, 0.05), mid, 0, -0.13, -0.14)));
       g.add(mesh(box(0.045, 0.1, 0.05), mid, 0, -0.08, 0.02));
       g.add(mesh(box(0.03, 0.03, 0.12), dark, 0, 0.01, -0.36));
       g.add(mesh(box(0.03, 0.04, 0.05), accent, 0, 0.065, -0.06));
@@ -42,7 +43,7 @@ export function makeGun(id) {
     case 'shotgun':
       g.add(mesh(box(0.065, 0.09, 0.5), dark, 0, 0, -0.18));
       g.add(mesh(box(0.05, 0.05, 0.42), mid, 0, -0.065, -0.3));
-      g.add(mesh(box(0.07, 0.06, 0.18), wood, 0, -0.065, -0.3));
+      g.add(M(mesh(box(0.07, 0.06, 0.18), wood, 0, -0.065, -0.3)));
       g.add(mesh(box(0.06, 0.13, 0.2), wood, 0, -0.06, 0.12));
       muzzleZ = -0.45; break;
     case 'sniper':
@@ -50,11 +51,11 @@ export function makeGun(id) {
       g.add(mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 8).rotateX(Math.PI / 2), dark, 0, 0.01, -0.65));
       g.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 10).rotateX(Math.PI / 2), mid, 0, 0.09, -0.15));
       g.add(mesh(box(0.06, 0.12, 0.24), accent, 0, -0.04, 0.2));
-      g.add(mesh(box(0.04, 0.12, 0.05), mid, 0, -0.1, 0.0));
+      g.add(M(mesh(box(0.04, 0.12, 0.05), mid, 0, -0.1, 0.0)));
       muzzleZ = -0.9; break;
     default: // rifle
       g.add(mesh(box(0.065, 0.1, 0.5), dark, 0, 0, -0.12));
-      g.add(mesh(box(0.045, 0.16, 0.07), mid, 0, -0.12, -0.1));
+      g.add(M(mesh(box(0.045, 0.16, 0.07), mid, 0, -0.12, -0.1)));
       g.add(mesh(box(0.05, 0.11, 0.05), mid, 0, -0.09, 0.04));
       g.add(mesh(box(0.055, 0.09, 0.2), accent, 0, -0.01, 0.2));
       g.add(mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.25, 8).rotateX(Math.PI / 2), dark, 0, 0.01, -0.48));
@@ -65,6 +66,9 @@ export function makeGun(id) {
   m.position.set(0, 0.01, muzzleZ);
   g.add(m);
   g.userData.muzzle = m;
+  g.userData.mag = mag;
+  g.userData.magHome = mag ? mag.position.clone() : null;
+  g.userData.pump = id === 'shotgun';
   return g;
 }
 
@@ -112,12 +116,13 @@ export function makeSoldier(team) {
 
 export function setSoldierGun(s, id) {
   const u = s.userData;
-  if (u.gunId === id) return;
+  if (u.gunId === id) return false;
   if (u.gun) u.gunHolder.remove(u.gun);
   u.gun = makeGun(id);
   u.gun.scale.setScalar(1.25);
   u.gunHolder.add(u.gun);
   u.gunId = id;
+  return true;
 }
 
 // ---------------------------------------------------------------- pickups

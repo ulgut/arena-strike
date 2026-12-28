@@ -153,7 +153,7 @@ class LocalSession {
     hud.setViews(this.localIds, humans.map(h => h.label));
     this.helpText = c.mode === 'split'
       ? '<b>P1</b> (left): WASD + mouse, click = fire, Space = jump<br><b>P2</b> (right): Arrows, Enter = fire, Right Shift = jump, / = switch gun<br>Hold Tab for scoreboard · Esc to pause'
-      : 'WASD move · mouse aim · click fire · right-click scope · Space jump · R reload · Q switch · Tab scoreboard · Esc pause';
+      : 'WASD move · mouse aim · click fire · right-click aim/scope · Space jump · R reload · Q switch · Tab scoreboard · Esc pause';
     this.paused = true;
   }
   get state() { return this.game; }

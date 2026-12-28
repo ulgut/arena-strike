@@ -1,10 +1,10 @@
 // Weapon definitions and the per-player weapon state machine (shared by host + clients).
 
 export const WEAPONS = {
-  pistol:  { id: 'pistol',  name: 'Pistol',        dmg: 26, head: 2.0, rate: 0.26, auto: false, mag: 12, reload: 1.1, spread: 0.010, pellets: 1, near: 25, far: 70,  minF: 0.6, recoil: 0.018, range: 150 },
-  rifle:   { id: 'rifle',   name: 'Assault Rifle', dmg: 21, head: 1.8, rate: 0.10, auto: true,  mag: 30, reload: 1.8, spread: 0.016, pellets: 1, near: 35, far: 90,  minF: 0.6, recoil: 0.012, range: 200 },
-  smg:     { id: 'smg',     name: 'SMG',           dmg: 15, head: 1.6, rate: 0.065,auto: true,  mag: 40, reload: 1.5, spread: 0.032, pellets: 1, near: 15, far: 45,  minF: 0.45,recoil: 0.009, range: 120 },
-  shotgun: { id: 'shotgun', name: 'Shotgun',       dmg: 13, head: 1.4, rate: 0.85, auto: false, mag: 6,  reload: 2.2, spread: 0.07,  pellets: 9, near: 7,  far: 25,  minF: 0.25,recoil: 0.06,  range: 60 },
+  pistol:  { id: 'pistol',  name: 'Pistol',        dmg: 26, head: 2.0, rate: 0.26, auto: false, mag: 12, reload: 1.1, spread: 0.010, pellets: 1, near: 25, far: 70,  minF: 0.6, recoil: 0.018, range: 150, ads: 1.25 },
+  rifle:   { id: 'rifle',   name: 'Assault Rifle', dmg: 21, head: 1.8, rate: 0.10, auto: true,  mag: 30, reload: 1.8, spread: 0.016, pellets: 1, near: 35, far: 90,  minF: 0.6, recoil: 0.012, range: 200, ads: 1.5 },
+  smg:     { id: 'smg',     name: 'SMG',           dmg: 15, head: 1.6, rate: 0.065,auto: true,  mag: 40, reload: 1.5, spread: 0.032, pellets: 1, near: 15, far: 45,  minF: 0.45,recoil: 0.009, range: 120, ads: 1.3 },
+  shotgun: { id: 'shotgun', name: 'Shotgun',       dmg: 13, head: 1.4, rate: 0.85, auto: false, mag: 6,  reload: 2.2, spread: 0.07,  pellets: 9, near: 7,  far: 25,  minF: 0.25,recoil: 0.06,  range: 60, ads: 1.2 },
   sniper:  { id: 'sniper',  name: 'Sniper Rifle',  dmg: 95, head: 2.5, rate: 1.25, auto: false, mag: 5,  reload: 2.4, spread: 0.05,  zoomSpread: 0.0012, zoom: 4, pellets: 1, near: 300, far: 400, minF: 1, recoil: 0.07, range: 400 },
 };
 
@@ -83,7 +83,7 @@ export function weaponTick(p, now, input, aimDir) {
       w.next = now + def.rate * (rapid ? 0.55 : 1);
       const moving = Math.hypot(p.vx || 0, p.vz || 0) > 1.5;
       let spread = def.spread;
-      if (def.zoomSpread && p.zoom) spread = def.zoomSpread;
+      if (p.zoom) spread = def.zoomSpread || spread * 0.55;
       if (moving) spread *= def.zoomSpread ? 1.6 : 1.35;
       if (!p.onGround) spread *= 1.6;
       const pellets = [];
