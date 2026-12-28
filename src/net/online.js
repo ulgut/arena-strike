@@ -197,7 +197,7 @@ export class Online {
   lobbyMsg() {
     const c = this.app.cfg;
     return { t: 'lobby', players: [...this.lobby.values()].map(p => ({ id: p.id, name: p.name, team: p.team, host: p.id === 'h' })),
-      cfg: { mapId: c.mapId, teams: c.teams, teamSize: c.teamSize, diff: c.diff, target: c.target } };
+      cfg: { mapId: c.mapId, teams: c.teams, teamSize: c.teamSize, diff: c.diff, target: c.target, time: c.time, ffa: c.ffa, ffaSize: c.ffaSize } };
   }
   broadcastLobby() {
     const msg = this.lobbyMsg();
@@ -291,9 +291,10 @@ export class Online {
     const c = lobby.cfg;
     const myId = isHost ? 'h' : this.myId;
     $('#lobby-title').textContent = isHost ? 'Your lobby (you are the host)' : 'Lobby';
-    $('#lobby-sub').innerHTML = `Map <b>${esc(MAP_BY_ID[c.mapId].name)}</b> · ${c.teams} teams · ${c.teamSize} per team (bots fill) · bots ${esc(c.diff)} · first to ${c.target}`;
+    $('#lobby-sub').innerHTML = `Map <b>${esc(MAP_BY_ID[c.mapId].name)}</b> · ${c.ffa ? `free-for-all · ${c.ffaSize} players (bots fill)` : `${c.teams} teams · ${c.teamSize} per team (bots fill)`} · bots ${esc(c.diff)} · ${c.target ? 'first to ' + c.target : 'no kill limit'} · ${c.time ? c.time + ' min' : 'no time limit'}`;
     let html = '';
-    for (let t = 0; t < c.teams; t++) {
+    if (c.ffa) html = `<div class="lobby-team" style="--c:#ff6a3d"><h4>Free-for-all</h4>${lobby.players.map(p => `<div>${p.host ? '👑 ' : ''}${esc(p.name)}${p.id === myId ? ' (you)' : ''}</div>`).join('')}<div class="fine">${Math.max(0, (c.ffaSize || 8) - lobby.players.length)} bot(s)</div></div>`;
+    for (let t = 0; t < (c.ffa ? 0 : c.teams); t++) {
       const members = lobby.players.filter(p => Math.min(p.team, c.teams - 1) === t);
       const mine = members.some(p => p.id === myId);
       html += `<div class="lobby-team" style="--c:${TEAMS[t].css}"><h4>${TEAMS[t].name} <button data-team="${t}" ${mine ? 'disabled' : ''}>${mine ? 'Your team' : 'Join'}</button></h4>

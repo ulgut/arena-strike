@@ -25,6 +25,7 @@ export class ClientSession {
     start.pk.forEach((a, i) => { if (this.pickups[i]) this.pickups[i].active = !!a; });
     this.teamScores = start.scores.slice();
     this.killTarget = start.target;
+    this.ffa = !!start.ffa; this.timeLimit = start.timeLimit || 0;
     this.teamCount = start.teams;
     this.over = !!start.over; this.winner = start.winner ?? -1;
     this.players = new Map();
@@ -47,6 +48,7 @@ export class ClientSession {
 
   get state() { return this; }
   get time() { return now() + this.offset; }
+  get timeLeft() { return this.timeLimit ? Math.max(0, this.timeLimit - this.time) : null; }
   isLocal(id) { return id === this.myId; }
   revealedFor() { return this.rv; }
   // our own heli / insertion vehicle is computed locally from its flight path (no network jitter)

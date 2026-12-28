@@ -17,11 +17,13 @@ export class HostSession {
   constructor(app, online, cfg, lobby) {
     this.app = app; this.online = online; this.cfg = cfg;
     this.isHost = true; this.pausable = false;
-    const g = this.game = new Game({ mapId: cfg.mapId, teams: cfg.teams, killTarget: cfg.target, botLevel: cfg.diff });
+    const g = this.game = new Game({ mapId: cfg.mapId, teams: cfg.ffa ? Math.max(cfg.ffaSize || 8, lobby.size) : cfg.teams, ffa: !!cfg.ffa, killTarget: cfg.target ?? 50, timeLimit: (cfg.time ?? 10) * 60, botLevel: cfg.diff });
+    let ffaTeam = 0;
     this.links = new Map();          // playerId -> link
     for (const m of lobby.values()) {
-      if (m.id === 'h') g.addPlayer({ id: 'h', name: m.name, team: Math.min(m.team, cfg.teams - 1) });
-      else { g.addPlayer({ id: m.id, name: m.name, team: Math.min(m.team, cfg.teams - 1), ctrl: 'remote' }); this.links.set(m.id, m.link); }
+      const team = cfg.ffa ? ffaTeam++ : Math.min(m.team, cfg.teams - 1);
+      if (m.id === 'h') g.addPlayer({ id: 'h', name: m.name, team });
+      else { g.addPlayer({ id: m.id, name: m.name, team, ctrl: 'remote' }); this.links.set(m.id, m.link); }
     }
     g.fillBots(cfg.teamSize);
     g.setInsertion('h', insertionPref());
@@ -42,16 +44,17 @@ export class HostSession {
 
   startMsg(you) {
     const g = this.game;
-    return { t: 'start', you, mapId: g.mapId, teams: g.teamCount, target: g.killTarget, diff: g.botLevel, roster: this.roster(),
+    return { t: 'start', you, mapId: g.mapId, teams: g.teamCount, target: g.killTarget, diff: g.botLevel, roster: this.roster(), ffa: g.ffa, timeLimit: g.timeLimit,
       scores: g.teamScores, pk: g.pickups.map(p => p.active ? 1 : 0), time: g.time, over: g.over, winner: g.winner };
   }
 
   // late join while the match is running
   addRemote(id, name, team, link) {
     const g = this.game;
-    g.addPlayer({ id, name, team: Math.min(team, g.teamCount - 1), ctrl: 'remote' });
-    // keep teams balanced: drop one bot from that team if it's now over size
-    const t = Math.min(team, g.teamCount - 1);
+    // free-for-all: take over a bot's colour; teams: keep teams balanced by dropping a bot from that team
+    const t = g.ffa ? ([...g.players.values()].find(p => p.isBot) || { team: 0 }).team : Math.min(team, g.teamCount - 1);
+    if (g.ffa) { const bot = [...g.players.values()].find(p => p.isBot && p.team === t); if (bot) g.removePlayer(bot.id); }
+    g.addPlayer({ id, name, team: t, ctrl: 'remote' });
     const onTeam = [...g.players.values()].filter(p => p.team === t);
     if (onTeam.length > this.cfg.teamSize) { const bot = onTeam.find(p => p.isBot); if (bot) g.removePlayer(bot.id); }
     this.links.set(id, link);

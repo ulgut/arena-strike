@@ -29,6 +29,13 @@ export const TEAMS = [
   { name: 'Blue',  color: 0x3e7bfa, css: '#3e7bfa' },
   { name: 'Green', color: 0x3fbf6a, css: '#3fbf6a' },
   { name: 'Gold',  color: 0xf2b533, css: '#f2b533' },
+  // extra colours for free-for-all (every player is their own "team")
+  { name: 'Purple', color: 0x9b59d6, css: '#9b59d6' }, { name: 'Cyan', color: 0x2fd0e0, css: '#2fd0e0' },
+  { name: 'Orange', color: 0xf07a2a, css: '#f07a2a' }, { name: 'Pink', color: 0xf05aa8, css: '#f05aa8' },
+  { name: 'Lime', color: 0x9be03c, css: '#9be03c' }, { name: 'Teal', color: 0x1fa58a, css: '#1fa58a' },
+  { name: 'Silver', color: 0xb8c0cc, css: '#b8c0cc' }, { name: 'Crimson', color: 0xa3122e, css: '#a3122e' },
+  { name: 'Navy', color: 0x3a4fb0, css: '#3a4fb0' }, { name: 'Olive', color: 0x8a8a2a, css: '#8a8a2a' },
+  { name: 'Magenta', color: 0xd62ad6, css: '#d62ad6' }, { name: 'Brown', color: 0x9a6a3a, css: '#9a6a3a' },
 ];
 
 // Bot difficulty: HP is intentionally above a human's 100 so bots are "kinda hard to kill".

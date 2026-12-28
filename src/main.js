@@ -16,7 +16,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const cfg = Object.assign({ mode: 'solo', mapId: 'foundry', teams: 2, teamSize: 5, diff: 'hard', target: 25, p1team: 0, p2team: 1, soloteam: 0 },
+const cfg = Object.assign({ mode: 'solo', mapId: 'foundry', teams: 2, teamSize: 5, diff: 'hard', target: 50, time: 10, ffa: false, ffaSize: 8, p1team: 0, p2team: 1, soloteam: 0 },
   JSON.parse(localStorage.getItem('fpsg1.cfg') || '{}'));
 if (cfg.mode === 'split') cfg.mode = 'solo';
 const saveCfg = () => localStorage.setItem('fpsg1.cfg', JSON.stringify(cfg));
@@ -221,9 +221,9 @@ function showPauseOverlay() {
 class LocalSession {
   constructor(c) {
     this.pausable = true;
-    const g = this.game = new Game({ mapId: c.mapId, teams: c.teams, killTarget: c.target, botLevel: c.diff });
+    const g = this.game = new Game({ mapId: c.mapId, teams: c.ffa ? c.ffaSize : c.teams, ffa: !!c.ffa, killTarget: c.target ?? 50, timeLimit: (c.time ?? 10) * 60, botLevel: c.diff });
     const nm = names();
-    const humans = [{ name: nm.p1, team: Math.min(c.soloteam, c.teams - 1), ctrl: new P1Controller(input, 0), label: '' }];
+    const humans = [{ name: nm.p1, team: c.ffa ? 0 : Math.min(c.soloteam, c.teams - 1), ctrl: new P1Controller(input, 0), label: '' }];
     this.locals = humans.map(h => ({ pid: g.addPlayer({ name: h.name, team: h.team, aimAssist: !!h.assist }).id, ctrl: h.ctrl }));
     for (const l of this.locals) g.setInsertion(l.pid, insertionPref());
     g.fillBots(c.teamSize);
@@ -348,7 +348,10 @@ function showEnd(st, sess) {
   input.unlock();
   const standings = [...st.players.values()].map(p => ({ name: p.name, team: p.team, isBot: p.isBot, kills: p.kills, deaths: p.deaths, best: p.bestStreak ?? p.best ?? 0, heads: p.heads || 0, dmg: p.dmg || 0 }));
   if (!sess.recorded) { sess.recorded = true; recordMatch({ standings, winner: st.winner, mapName: st.map ? st.map.name : '', teamCount: st.teamScores.length, scores: st.teamScores }); }
-  $('#end-title').innerHTML = `<span style="color:${TEAMS[st.winner].css}">${TEAMS[st.winner].name} team wins!</span> <small style="color:#9aa5b5">${st.teamScores.join(' – ')}</small>`;
+  const champ = st.ffa ? [...st.players.values()].find(p => p.team === st.winner) : null;
+  $('#end-title').innerHTML = st.ffa
+    ? `<span style="color:${TEAMS[st.winner].css}">${esc(champ ? champ.name : 'Someone')} wins!</span> <small style="color:#9aa5b5">${st.teamScores[st.winner]} kills</small>`
+    : `<span style="color:${TEAMS[st.winner].css}">${TEAMS[st.winner].name} team wins!</span> <small style="color:#9aa5b5">${st.teamScores.join(' – ')}</small>`;
   const mine = sess.localIds.map(id => st.players.get(id)).find(Boolean);
   $('#end-board').innerHTML = scoreboardHTML(st, '', mine ? mine.team : -1);
   $('#end-again').classList.toggle('hidden', !!sess.isClient);
@@ -397,7 +400,12 @@ function setupMenu() {
   seg('#seg-teams', null, () => cfg.teams, v => { cfg.teams = +v; for (const k of ['p1team', 'p2team', 'soloteam']) cfg[k] = Math.min(cfg[k], cfg.teams - 1); }, renderTeamSegs);
   seg('#seg-size', [1, 2, 3, 4, 5, 6, 8].map(n => [n, n]), () => cfg.teamSize, v => cfg.teamSize = +v);
   seg('#seg-diff', null, () => cfg.diff, v => cfg.diff = v);
-  seg('#seg-target', null, () => cfg.target, v => cfg.target = +v);
+  seg('#seg-target', null, () => cfg.target, v => { cfg.target = +v; if (!cfg.target && !cfg.time) cfg.time = 10; });
+  seg('#seg-time', null, () => cfg.time, v => { cfg.time = +v; if (!cfg.target && !cfg.time) cfg.target = 50; });
+  seg('#seg-ffasize', [4, 6, 8, 12, 16].map(n => [n, n]), () => cfg.ffaSize, v => cfg.ffaSize = +v);
+  const syncMode = () => { for (const el of $$('.tdm-only')) el.classList.toggle('hidden', cfg.ffa); for (const el of $$('.ffa-only')) el.classList.toggle('hidden', !cfg.ffa); };
+  seg('#seg-mode', null, () => cfg.ffa ? 'ffa' : 'tdm', v => { cfg.ffa = v === 'ffa'; }, syncMode);
+  syncMode();
   renderTeamSegs();
   $('#setup-back').onclick = () => { if (cfg.mode === 'host' && online.role === 'host') { online.broadcastLobby(); showScreen('lobby'); } else showScreen('main'); };
   $('#btn-start').onclick = () => {

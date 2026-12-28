@@ -247,3 +247,8 @@ body.touchmode .wheel { pointer-events: auto; }
 #hud.vic .vhud::before, #hud.vic .vhud::after { height: 11%; }
 .toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); background: #c0392b; color: #fff; font-weight: 800; padding: 12px 22px; border-radius: 10px; z-index: 50; box-shadow: 0 6px 24px #000a; letter-spacing: 1px; }
 .vic-skip { position: fixed; right: 24px; bottom: 24px; z-index: 31; background: #000a; color: #fff; border: 1px solid #ffffff55; }
+
+#scorebar .clock { font: 800 20px ui-monospace, monospace; background: #000a; padding: 6px 12px; border-radius: 6px; letter-spacing: 1px; }
+#scorebar .clock.low { color: #ff6060; animation: pulse .5s infinite alternate; }
+.sb-team tr.me td { background: #ffffff14; font-weight: 800; }
+.sb-team.ffa td:nth-child(2), .sb-team.ffa th:nth-child(2) { text-align: left !important; }

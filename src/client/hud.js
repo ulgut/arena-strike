@@ -166,8 +166,12 @@ export class Hud {
     const sc = state.teamScores;
     const meP = this.views[0] && state.players.get(this.views[0].pid);
     const myTeam = meP ? meP.team : -1;
-    const html = sc.map((s, t) => `<div class="team ${t === myTeam ? 'mine' : ''}" style="--c:${TEAMS[t].css}">${t === myTeam ? '<span class="you">YOU</span>' : ''}<span class="tn">${TEAMS[t].name}</span><span class="ts">${s}</span><div class="tp"><i style="width:${Math.min(100, s / state.killTarget * 100)}%"></i></div></div>`).join('') +
-      `<div class="target">First to ${state.killTarget}</div>`;
+    const tl = state.timeLeft;
+    const clock = tl == null ? '' : `<div class="clock ${tl < 60 ? 'low' : ''}">${Math.floor(tl / 60)}:${String(Math.floor(tl % 60)).padStart(2, '0')}</div>`;
+    const order = state.ffa ? sc.map((s, t) => t).sort((a, b) => sc[b] - sc[a]).filter((t, i) => i < 3 || t === myTeam) : sc.map((s, t) => t);
+    const label = t => state.ffa ? esc(([...state.players.values()].find(p => p.team === t) || { name: '?' }).name) : TEAMS[t].name;
+    const html = clock + order.map(t => [sc[t], t]).map(([s, t]) => `<div class="team ${t === myTeam ? 'mine' : ''}" style="--c:${TEAMS[t].css}">${t === myTeam ? '<span class="you">YOU</span>' : ''}<span class="tn">${label(t)}</span><span class="ts">${s}</span><div class="tp"><i style="width:${Math.min(100, s / state.killTarget * 100)}%"></i></div></div>`).join('') +
+      `<div class="target">${state.killTarget ? 'First to ' + state.killTarget : 'Most kills wins'}</div>`;
     if (html !== this._sb) { this.scorebar.innerHTML = html; this._sb = html; }
 
     for (const v of this.views) {
@@ -303,6 +307,13 @@ function set(v, key, el, html) {
 export function scoreboardHTML(state, title = '', myTeam = -1) {
   const players = [...state.players.values()];
   let html = title ? `<h2>${title}</h2>` : '';
+  if (state.ffa) {   // one ranked table
+    const rows = players.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+    return html + `<div class="sb-teams"><div class="sb-team ffa" style="--c:#ff6a3d"><div class="sb-head"><span>Free-for-all</span><b>${state.killTarget ? 'first to ' + state.killTarget : ''}</b></div>
+      <table><tr><th>#</th><th>Player</th><th>K</th><th>D</th><th>K/D</th><th>Best streak</th></tr>
+      ${rows.map((p, i) => `<tr class="${p.isBot ? 'bot' : 'human'} ${p.team === myTeam ? 'me' : ''}"><td>${i + 1}${state.over && state.winner === p.team ? ' 🏆' : ''}</td><td style="color:${TEAMS[p.team].css}">${esc(p.name)}</td><td>${p.kills}</td><td>${p.deaths}</td><td>${(p.deaths ? p.kills / p.deaths : p.kills).toFixed(2)}</td><td>${p.bestStreak ?? p.best ?? 0}</td></tr>`).join('')}
+      </table></div></div>`;
+  }
   html += '<div class="sb-teams">';
   const order = state.teamScores.map((s, t) => t).sort((a, b) => state.teamScores[b] - state.teamScores[a]);
   for (const t of order) {

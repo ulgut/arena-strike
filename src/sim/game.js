@@ -28,16 +28,21 @@ export function makePickups(map, world) {
 }
 
 export function spawnZonesFor(team, teamCount) {
+  if (teamCount > 4) return [0, 1, 2, 3];   // free-for-all: spawn anywhere (the spawn picker keeps you away from enemies)
   if (teamCount === 2) return team === 0 ? [0, 3] : [1, 2];
   return [team];
 }
 
 export class Game {
-  constructor({ mapId = 'foundry', teams = 2, killTarget = DEFAULT_KILL_TARGET, botLevel = 'hard' } = {}) {
+  // ffa: free-for-all (every player is their own team; `teams` = max players). timeLimit: seconds (0 = none).
+  // killTarget 0 = no kill limit (needs a time limit).
+  constructor({ mapId = 'foundry', teams = 2, killTarget = DEFAULT_KILL_TARGET, botLevel = 'hard', timeLimit = 0, ffa = false } = {}) {
     this.map = MAP_BY_ID[mapId];
     this.mapId = mapId;
     this.world = new World(this.map);
     this.teamCount = teams;
+    this.ffa = !!ffa;
+    this.timeLimit = timeLimit || 0;
     this.killTarget = killTarget;
     this.botLevel = botLevel;
     this.players = new Map();
@@ -58,6 +63,7 @@ export class Game {
 
   // fraction of a tick elapsed since the last step (for render interpolation)
   get alpha() { return this.acc / TICK; }
+  get timeLeft() { return this.timeLimit ? Math.max(0, this.timeLimit - this.time) : null; }
   get ents() { return entities(this).concat(vehicleEnts(this)); }
   // exact pose of a heli / vehicle at render time (matches the interpolated player positions => no drift)
   entPose(kind, id) {
@@ -108,6 +114,10 @@ export class Game {
 
   // Fill each team with bots up to teamSize.
   fillBots(teamSize) {
+    if (this.ffa) {   // one player per colour; empty colours get a bot
+      for (let t = 0; t < this.teamCount; t++) if (![...this.players.values()].some(p => p.team === t)) this.addBot(t);
+      return;
+    }
     for (let t = 0; t < this.teamCount; t++) {
       const n = [...this.players.values()].filter(p => p.team === t).length;
       for (let k = n; k < teamSize; k++) this.addBot(t);
@@ -173,6 +183,7 @@ export class Game {
     for (const p of this.players.values()) if (p.landed) { p.landed = false; p.protectUntil = Math.min(p.protectUntil, this.time + 1.5); this.events.push({ type: 'land', id: p.id, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) }); }
     stepGadgets(this, dt);
     stepVehicles(this, dt);
+    if (!this.over && this.timeLimit && this.time >= this.timeLimit) this.endByTime();
     if (this.timers && this.timers.length) {
       const due = this.timers.filter(t => t.at <= now);
       this.timers = this.timers.filter(t => t.at > now);
@@ -306,7 +317,7 @@ export class Game {
       if (killer.isBot && Math.random() < 0.12) this.later(0.6, () => this.emote(killer, ['lol', 'ez', 'gg', 'dance', 'fire'][(Math.random() * 5) | 0]));
       if (!this.nuking) for (const r of STREAK_REWARDS) if (r.streak === killer.streak) this.grantPower(killer, r);
       this.updateDual();
-      if (this.teamScores[killer.team] >= this.killTarget && !this.over) {
+      if (this.killTarget > 0 && this.teamScores[killer.team] >= this.killTarget && !this.over) {
         this.over = true;
         this.winner = killer.team;
         this.events.push({ type: 'over', winner: killer.team, scores: this.teamScores.slice() });
@@ -314,9 +325,19 @@ export class Game {
     }
   }
 
+  // Time's up: highest score wins (ties are broken by fewer deaths).
+  endByTime() {
+    const deaths = t => [...this.players.values()].filter(p => p.team === t).reduce((a, p) => a + p.deaths, 0);
+    let w = 0;
+    for (let t = 1; t < this.teamCount; t++) if (this.teamScores[t] > this.teamScores[w] || (this.teamScores[t] === this.teamScores[w] && deaths(t) < deaths(w))) w = t;
+    this.over = true; this.winner = w;
+    this.events.push({ type: 'over', winner: w, scores: this.teamScores.slice(), time: true });
+  }
+
   // Dual wield goes to the top fragger once any team is within DUAL_WIELD_AT kills of winning.
   updateDual() {
-    if (this.over || Math.max(...this.teamScores) < this.killTarget - DUAL_WIELD_AT) return;
+    const near = this.killTarget > 0 ? Math.max(...this.teamScores) >= this.killTarget - DUAL_WIELD_AT : (this.timeLeft != null && this.timeLeft < 60);
+    if (this.over || !near) return;
     let top = null;
     for (const q of this.players.values()) if (!top || q.kills > top.kills) top = q;
     const cur = this.dualId ? this.players.get(this.dualId) : null;
@@ -417,9 +438,9 @@ export class Game {
         p.jumpDelay = 0.35 * (inbound.riders - 1);
         p.seatOff = ((inbound.riders - 1) % 2 ? 1 : -1) * 0.55;
         this.helis[p.id] = inbound;
-        best = { ...best, x: inbound.ex, z: inbound.ez, y: inbound.y - HELI_ALT - p.team * 10 };
+        best = { ...best, x: inbound.ex, z: inbound.ez, y: inbound.y - HELI_ALT - (p.team % 6) * 10 };
       } else {
-        this.helis[p.id] = makeHeli('h' + p.id + '_' + ((p.sq || 0) + 1), p.team, best.x, best.z, best.y, baseX, baseZ, this.time, p.team * 10);
+        this.helis[p.id] = makeHeli('h' + p.id + '_' + ((p.sq || 0) + 1), p.team, best.x, best.z, best.y, baseX, baseZ, this.time, (p.team % 6) * 10);
         this.helis[p.id].riders = 1;
       }
     }

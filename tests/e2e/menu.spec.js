@@ -9,13 +9,15 @@ test('menu loads with a graphics backend and no errors', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('setup screen: 3 maps, 2/4 teams, Easy..Insane difficulty, kill target', async ({ page }) => {
+test('setup screen: 3 maps, TDM/FFA, 2/4 teams, Easy..Insane difficulty, kill target + match length', async ({ page }) => {
   await boot(page);
   await page.locator('[data-go="setup"][data-mode="solo"]').click();
   await expect(page.locator('#map-cards .card')).toHaveCount(3);
   for (const d of ['Easy', 'Normal', 'Hard', 'Insane']) await expect(page.locator('#seg-diff').getByRole('button', { name: d })).toBeVisible();
   await expect(page.locator('#seg-teams button')).toHaveCount(2);
-  await expect(page.locator('#seg-target').getByRole('button', { name: '25' })).toHaveClass(/on/);
+  await expect(page.locator('#seg-target').getByRole('button', { name: '50' })).toHaveClass(/on/);
+  await expect(page.locator('#seg-time').getByRole('button', { name: '10 min' })).toHaveClass(/on/);
+  await expect(page.locator('#seg-mode button')).toHaveCount(2);
 });
 
 test('controls screen: aim style, graphics quality, network settings', async ({ page }) => {
