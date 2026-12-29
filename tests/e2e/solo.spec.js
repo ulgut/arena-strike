@@ -64,12 +64,12 @@ test('combat basics: fire, reload, hold-to-aim, crouch, grenade, camera, comms, 
 test('jumping onto a crate-height obstacle (mantle)', async ({ page }) => {
   await boot(page);
   await startSolo(page);
-  await land(page, [10, 10]);
-  // build a 1.5 m crate in front of the player in an open area and run + jump at it
+  await land(page);
+  // build a 1.5 m crate in front of the player on an open street (procedural maps: map.roads) and run + jump at it
   const top = await page.evaluate(() => {
     const s = window.__fps.session, g = s.game, p = g.players.get(s.localIds[0]);
     delete g.helis[p.id];
-    const x = 10, z = 10, y = g.world.groundBelow(x, 200, z);
+    const x = g.map.roads.cols[0], z = g.map.roads.cols[1] - 20, y = g.world.groundBelow(x, 200, z);
     Object.assign(p, { drop: null, x, y, z, yaw: 0, pitch: 0, vx: 0, vy: 0, vz: 0, onGround: true, hp: 1e6, maxHp: 1e6 });
     const b = { minX: x - 2, maxX: x + 2, minZ: z - 7, maxZ: z - 5, minY: y, maxY: y + 1.5, mat: 'crate' };
     g.world.boxes.push(b); g.world.solid.push(b);

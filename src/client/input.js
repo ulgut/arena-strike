@@ -220,7 +220,8 @@ export class P1Controller {
       if (I.mouse.wheel && !this.inv && nHot) pick(((((sel < HOTBAR ? sel : 0) + Math.sign(I.mouse.wheel)) % nHot) + nHot) % nHot);
       // drop: Z or the 🗑 slot drops the item in hand (in the inventory grid: the one under the cursor)
       let dropIt = null;
-      if (I.tap('KeyZ') || I.hbPick === -1) dropIt = this.inv && hov >= 0 ? items[hov] : items[sel];
+      const selNow = this.held ? items.findIndex(it => it.id === this.held) : items.findIndex(it => it.k === 'w' && it.i === (inp.slot ?? p.cur));   // after this frame's picks
+      if (I.tap('KeyZ') || I.hbPick === -1) dropIt = this.inv && hov >= 0 ? items[hov] : items[selNow];
       if (I.hbPick === -1) I.hbPick = null;
       if (dropIt) {
         if (dropIt.k === 'w') { if (p.weapons.length > 1) inp.dropItem = { k: 'w', w: dropIt.id }; }

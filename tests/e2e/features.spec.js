@@ -148,8 +148,34 @@ test('dropping items: Z drops the gun / gadget in hand, it lies on the ground, w
   await expect.poll(async () => (await me(page)).gren).toBe(g0 - 1);
   // walk away, then come back onto the rifle
   await page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); p.x += 6; });
-  await page.waitForTimeout(200);
+  await expect.poll(() => page.evaluate(() => window.__fps.session.game.pickups.find(q => q.dropped && q.item === 'rifle').left)).toBe(true);
   await page.evaluate(() => { const s = window.__fps.session, g = s.game, p = g.players.get(s.localIds[0]), d = g.pickups.find(q => q.dropped && q.item === 'rifle'); p.x = d.x; p.z = d.z; });
   await expect.poll(async () => (await me(page)).guns).toEqual(['pistol', 'rifle']);
   await expect(page.locator('.hotbar .hb-drop')).toBeVisible();
+});
+
+test('tank cannon: a real shell flies down the street and kills a target 120 m away', async ({ page }) => {
+  await boot(page, { map: 'neon', ins: 'tank' });
+  await startSolo(page);
+  await page.waitForFunction(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); return p.alive && p.ride && p.ride.phase === 'drive'; }, null, { timeout: 60_000 });
+  const r = await page.evaluate(async () => {
+    const { vehicleFire } = await import('./src/sim/vehicles.js');
+    const s = window.__fps.session, g = s.game, me = g.players.get(s.localIds[0]);
+    const v = g.vehicles.find(x => x.rider === me.id), t = g.map.tunnels.reduce((a, b) => Math.hypot(a.inside[0] - v.x, a.inside[1] - v.z) < Math.hypot(b.inside[0] - v.x, b.inside[1] - v.z) ? a : b);
+    const foe = [...g.players.values()].find(q => q.team !== me.team);
+    const x = v.x + t.dir[0] * 120, z = v.z + t.dir[1] * 120;
+    foe.bot = null; Object.assign(foe, { alive: true, drop: null, ride: null, x, z, y: g.world.groundBelow(x, 50, z), hp: foe.maxHp, protectUntil: 0 });
+    delete g.helis[foe.id];
+    v.shotT = 0;
+    vehicleFire(g, v, me, [0, 0, -1], [x, foe.y + 1.2, z]);
+    const inFlight = g.shells.length;
+    let boom = null;
+    for (let i = 0; i < 90 && foe.alive; i++) {       // step the sim right here (deterministic)
+      Object.assign(foe, { x, z, vx: 0, vz: 0, input: {} });
+      g.step(1 / 60);
+      for (const e of g.events) if (e.type === 'boom' && e.w === 'cannon') boom = [Math.round(e.x - x), Math.round(e.z - z)];
+    }
+    return { inFlight, alive: foe.alive, killedBy: foe.killedBy === me.id, boomOffset: boom };
+  });
+  expect(r).toMatchObject({ inFlight: 1, alive: false, killedBy: true });
 });
