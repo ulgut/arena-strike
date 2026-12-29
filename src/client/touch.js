@@ -56,6 +56,11 @@ export class TouchControls {
     e.preventDefault();
     for (const t of e.changedTouches) {
       const b = t.target.closest && t.target.closest('.tbtn');
+      // hotbar / inventory slots live in the HUD underneath this layer: forward taps on them
+      if (!b) {
+        const slot = document.elementsFromPoint(t.clientX, t.clientY).map(el => el.closest && el.closest('[data-slot]')).find(Boolean);
+        if (slot) { dispatchEvent(new CustomEvent('hotbar-pick', { detail: +slot.dataset.slot })); continue; }
+      }
       if (b) {
         const id = b.dataset.b;
         b.classList.add('on');

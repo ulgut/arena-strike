@@ -313,7 +313,8 @@ export class Hud {
         ${big ? `<span class="hb-name">${itemName(it.id)}</span><span class="hb-desc">${inf.desc}${inf.key ? ` · <kbd>${inf.key}</kbd>` : ''}</span>` : ''}</div>`;
     };
     const held = hb.held && ITEM_INFO[hb.held];
-    const hint = held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · <b>click</b> to ${held.verb} · <kbd>Q</kbd> back to your gun</div>` : '';
+    const touch = document.body.classList.contains('touchmode');
+    const hint = held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · ${touch ? '<b>FIRE</b>' : '<b>click</b>'} to ${held.verb} · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>` : '';
     set(v, 'hotbar', v.hotbar, hint + `<div class="hb-row ${items.length > 10 ? 'many' : ''}">${items.map((it, i) => slot(it, i, false)).join('')}</div>`);
     v.invgrid.classList.toggle('hidden', !hb.inv);
     if (hb.inv) {

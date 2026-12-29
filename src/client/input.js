@@ -184,7 +184,6 @@ export class P1Controller {
       inp.vfire = !!p.ride && I.k('Space');   // vehicle weapon (cannon / mounted MG) while driving
       inp.reload = I.k('KeyR') || I.tap('KeyR');
       inp.swap = I.k('KeyQ');
-      if (inp.swap) this.held = null;
       inp.gren = I.tap('KeyG');
       inp.cam = I.tap('KeyV');
       inp.xray = I.tap('KeyX');
@@ -198,6 +197,7 @@ export class P1Controller {
         inp.bail = inp.bail || T.tap('bail');
         inp.vfire = inp.vfire || T.held.vfire;
       }
+      if (inp.swap) this.held = null;   // Q / SWAP: back to your gun
     }
     // ---- hotbar: pick a slot (keys, wheel, tap, inventory click); a gadget in hand is used by the fire button
     if (p.alive && !this.wheel) {

@@ -276,11 +276,7 @@ body.touchmode .wheel { pointer-events: auto; }
 .hb-name { font-size: 11px; font-weight: 700; margin-top: 3px; text-align: center; }
 .hb-desc { font-size: 9px; color: #9aa5b5; text-align: center; line-height: 1.15; }
 .pw.psg { background: linear-gradient(90deg, #1e3c8acc, #c8102ecc); }
-body.touchmode .hotbar { bottom: 6px; }
-body.touchmode .hb-slot { width: 40px; height: 40px; }
-body.touchmode .hb-ico { font-size: 16px; }
 @media (max-width: 900px) { .hotbar { max-width: calc(100% - 300px); } }
-body.touchmode .hotbar { max-width: 62%; }
 .hb-row.many .hb-slot { width: 40px; height: 42px; }
 .hb-row.many .hb-ico { font-size: 16px; }
 .hb-row.many .hb-lbl { font-size: 7.5px; }
@@ -292,3 +288,13 @@ body.touchmode .hotbar { max-width: 62%; }
 .sc-range { position: absolute; left: 62%; top: 52.5%; font: 800 22px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000; letter-spacing: .5px; opacity: .9; }
 .sc-range small { font-size: 13px; margin-left: 2px; opacity: .8; }
 .sc-zoom { position: absolute; left: 62%; top: 42%; font: 700 14px system-ui, sans-serif; color: #ffffffb0; text-shadow: 0 1px 2px #000; }
+/* touch: hotbar in the free strip under the score bar, one scrollable row of small slots */
+body.touchmode .hotbar { top: 64px; bottom: auto; max-width: 48vw; }
+body.touchmode .hb-row { flex-wrap: nowrap; overflow-x: auto; max-width: 48vw; scrollbar-width: none; }
+body.touchmode .hb-row .hb-slot { width: 34px; height: 34px; flex: 0 0 auto; }
+body.touchmode .hb-row .hb-ico { font-size: 15px; }
+body.touchmode .hb-row .hb-lbl { display: none; }
+body.touchmode .hb-slot.on { transform: none; }
+body.touchmode .hb-hint { order: 2; font-size: 11px; }
+body.touchmode .pw { font-size: 11px; padding: 2px 6px; }
+body.touchmode .powers { bottom: auto; top: 42%; }
