@@ -3,14 +3,15 @@ import {
   TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
   MAX_HP, DEFAULT_KILL_TARGET, DROP_TOWARD_CENTER, SPRINT_SPEED, MEDKIT_MAX, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
 } from './constants.js';
-import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
+import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, loadoutFor, isPSG, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
+export const PSG = { hp: 500, dmg: 2, speed: 1.25 };
 import { World, rayAABB } from './world.js';
 import { movePlayer } from './movement.js';
 import { NavGraph } from './nav.js';
 import { MAP_BY_ID } from './maps.js';
 import { botUpdate } from './bot.js';
 import { dropStep, makeHeli, DROP_NAME, HELI_ALT, heliPos } from './drop.js';
-import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode } from './gadgets.js';
+import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode, STREAK_ITEMS } from './gadgets.js';
 import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS, vehicleFire, samplePath } from './vehicles.js';
 
 const navCache = new Map();
@@ -91,7 +92,9 @@ export class Game {
       power: { speed: 0, damage: 0, rapid: 0 }, lastHurt: -99, lastAttacker: null,
       hist: [], input: { fwd: 0, strafe: 0, jump: false, fire: false, reload: false, swap: false, zoom: false },
       firedAt: -1, bot: null, rtt: 0,
+      psg: !isBot && isPSG(name), inv: { uav: 0, drone: 0, airstrike: 0, nuke: 0 },
     };
+    if (p.psg) p.maxHp = PSG.hp;
     if (isBot) this.ensureNav();
     this.players.set(id, p);
     this.events.push({ type: 'join', id, name, team, isBot });
@@ -149,7 +152,7 @@ export class Game {
         const inp = p.input;
         // sprint: forward only, not while aiming/firing/crouched
         p.sprint = !!inp.sprint && (inp.fwd || 0) > 0.5 && !inp.zoom && !inp.fire && !p.crouch && p.onGround;
-        const speedMul = (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (this.inWater(p) ? 0.72 : 1) * (p.sprint ? SPRINT_SPEED : 1);
+        const speedMul = (p.psg ? PSG.speed : 1) * (p.power.speed > now ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (this.inWater(p) ? 0.72 : 1) * (p.sprint ? SPRINT_SPEED : 1);
         let canShoot = !p.ride || (p.ride.phase === 'drive' && p.ride.kind !== 'boat');   // one hand on the wheel, one on the gun
         if (p.ride && p.ride.phase === 'drive' && (p.ride.kind === 'boat' ? inp.fire : inp.vfire) && !this.over) {
           const v = this.vehicles.find(x => x.id === p.ride.id);
@@ -172,6 +175,7 @@ export class Game {
           if (inp.cam) { useGadget(this, p, 'cam', forwardFrom(p.yaw, p.pitch)); inp.cam = false; }
           if (inp.xray) { useGadget(this, p, 'xray'); inp.xray = false; }
           if (inp.med) { useGadget(this, p, 'med'); inp.med = false; }
+          if (inp.use) { useGadget(this, p, inp.use); inp.use = null; }
           if (inp.cmd) { this.command(p, inp.cmd, forwardFrom(p.yaw, p.pitch)); inp.cmd = null; }
           if (inp.emote) { this.emote(p, inp.emote); inp.emote = null; }
         }
@@ -285,6 +289,7 @@ export class Game {
     if (this.time < target.protectUntil) return;
     if (attacker && attacker.team === target.team && attacker !== target) return;
     if (attacker && attacker.power.damage > this.time) amount *= 1.5;
+    if (attacker && attacker.psg) amount *= PSG.dmg;
     if (target.ride) return;   // in a vehicle insertion: can't be hit until you jump out
     amount = Math.round(amount);
     let rest = amount;
@@ -382,6 +387,14 @@ export class Game {
 
   later(dt, fn) { (this.timers || (this.timers = [])).push({ at: this.time + dt, fn }); }
 
+  // PSG cheat: permanent damage/speed/rapid-fire, 500 HP, 9 grenades (fast refill), 3 medkits, every streak gadget each life
+  psgBuff(p) {
+    p.maxHp = p.hp = PSG.hp;
+    p.power = { speed: 1e9, damage: 1e9, rapid: 1e9 };
+    p.gren = p.grenMax = 9; p.medkits = MEDKIT_MAX;
+    for (const k of STREAK_ITEMS) p.inv[k] = Math.max(p.inv[k] || 0, 1);
+  }
+
   healthSurge(p) { p.hp = p.maxHp; p.lastHurt = -99; p.medkits = Math.min(MEDKIT_MAX, (p.medkits || 0) + 1); }
 
   grantPower(p, r) {
@@ -390,8 +403,9 @@ export class Game {
     else if (r.kind === 'damage') p.power.damage = t + r.dur;
     else if (r.kind === 'rapid') p.power.rapid = t + r.dur;
     else if (r.kind === 'health') this.healthSurge(p);
+    else if (STREAK_ITEMS.includes(r.kind) && !p.isBot) { p.inv[r.kind] = (p.inv[r.kind] || 0) + 1; }
     else streakReward(this, p, r.kind);
-    this.events.push({ type: 'power', id: p.id, kind: r.kind, label: r.label, streak: r.streak });
+    this.events.push({ type: 'power', id: p.id, kind: r.kind, label: r.label, streak: r.streak, stored: STREAK_ITEMS.includes(r.kind) && !p.isBot ? 1 : 0 });
   }
 
   spawn(p) {
@@ -451,8 +465,9 @@ export class Game {
       hp: p.maxHp, shield: 0, alive: true, protectUntil: this.time + SPAWN_PROTECT + (dropping ? 20 : 0),
       cur: 0, swapUntil: 0, lastHurt: -99, hist: [], crouch: false, sq: (p.sq || 0) + 1,
     });
-    p.weapons = p.isBot ? botLoadout() : defaultLoadout();
+    p.weapons = p.isBot ? botLoadout() : loadoutFor(p);
     resetPlayerGadgets(p);
+    if (p.psg) this.psgBuff(p);
     p.ride = null;
     const ins = p.isBot ? botInsertion(this) : (p.insertion || 'heli');
     if (ins !== 'heli' && startRide(this, p, ins, zone)) p.protectUntil = p.ride.until + 1;
@@ -552,7 +567,7 @@ export class Game {
     const p = this.players.get(id);
     if (!p || !Array.isArray(m.d)) return;
     const l = Math.hypot(m.d[0], m.d[1], m.d[2]) || 1;
-    useGadget(this, p, ['cam', 'xray', 'med'].includes(m.k) ? m.k : 'gren', [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
+    useGadget(this, p, ['cam', 'xray', 'med', ...STREAK_ITEMS].includes(m.k) ? m.k : 'gren', [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
   }
 
   drainEvents() { const e = this.events; this.events = []; return e; }

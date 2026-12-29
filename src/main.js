@@ -290,7 +290,10 @@ function handleEvents(evs, st, sess) {
         break;
       }
       case 'power':
-        if (sess.isLocal(ev.id)) { hud.message(ev.id, `<span style="color:#ffd27a">${ev.streak} KILL STREAK</span><small>${ev.label}</small>`, 3); sfx('power'); }
+        if (sess.isLocal(ev.id)) { hud.message(ev.id, `<span style="color:#ffd27a">${ev.streak} KILL STREAK</span><small>${ev.stored ? ev.label.replace(/ (ONLINE|DEPLOYED|INBOUND|INCOMING)$/, '') + ' added to your hotbar · select it and click to use' : ev.label}</small>`, 3.5); sfx('power'); }
+        break;
+      case 'used':
+        if (sess.isLocal(ev.id) && ev.kind !== 'airstrike' && ev.kind !== 'nuke') { hud.message(ev.id, `<span style="color:#ffd27a">${ev.kind === 'uav' ? '🛰 RECON DRONE ONLINE' : '🤖 ATTACK DRONE DEPLOYED'}</span>`, 2.5); sfx('power'); }
         break;
       case 'pickup':
         if (sess.isLocal(ev.id)) { sfx(ev.kind === 'power' ? 'power' : 'pickup'); hud.message(ev.id, ev.kind === 'health' ? '<small>+HEALTH / +MEDKIT</small>' : ev.kind === 'power' ? `<span style="color:${{ damage: '#ff5a5a', speed: '#5ad8ff', health: '#5aff8a' }[ev.p]}">${{ damage: 'DAMAGE x1.5', speed: 'SPEED BOOST', health: 'HEALTH SURGE' }[ev.p]}</span>` : `<small>PICKED UP ${ev.w.toUpperCase()}</small>`, 1.6); }

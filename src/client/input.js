@@ -2,13 +2,14 @@
 import { WEAPONS } from '../sim/weapons.js';
 import { COMMANDS, EMOTES } from '../sim/constants.js';
 import { INSERTIONS } from '../sim/vehicles.js';
+import { hotbarItems, INV_COLS, INV_CELL } from './hotbar.js';
 
 export function insertionPref() { const v = localStorage.getItem('fpsg1.ins'); return INSERTIONS.some(i => i.id === v) ? v : 'heli'; }
 
-export const HELP = 'In vehicles: W/S drive · A/D steer · click fire · F bail out. On foot: WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift sprint · C/Ctrl crouch · R reload · Q switch · G grenade · V camera · X x-ray · H medkit · hold T commands · hold B emotes · Tab scores';
+export const HELP = 'In vehicles: W/S drive · A/D steer · click fire · F bail out. On foot: WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift sprint · C/Ctrl crouch · R reload · 1-9 / wheel hotbar · I inventory · Q switch gun · G grenade · V camera · X x-ray · H medkit · hold T commands · hold B emotes · Tab scores';
 
 
-const GAME_KEYS = new Set(['KeyH', 'ControlLeft', 'KeyX', 'KeyG', 'KeyV', 'KeyT', 'KeyB', 'KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'Digit1', 'Digit2', 'Tab',
+const GAME_KEYS = new Set(['KeyH', 'ControlLeft', 'KeyX', 'KeyG', 'KeyV', 'KeyT', 'KeyB', 'KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'KeyI', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Tab',
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'ShiftRight', 'Slash', 'Period', 'Comma', 'Numpad0', 'NumpadEnter', 'ControlRight', 'Quote', 'Semicolon']);
 
 export class Input {
@@ -27,6 +28,8 @@ export class Input {
       this.keys.add(e.code);
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
+    this.hbPick = null;   // hotbar slot tapped/clicked in the HUD (touch, or an unlocked mouse)
+    addEventListener('hotbar-pick', e => { this.hbPick = e.detail; });
     addEventListener('blur', () => { this.keys.clear(); this.mouse.b0 = this.mouse.b2 = false; });
     canvas.addEventListener('mousedown', e => {
       if (!this.enabled) return;
@@ -95,6 +98,8 @@ export class P1Controller {
     this.in = input; this.padIndex = padIndex; this.label = 'P1';
     this.ads = false; this.crouchT = false; this.b2Aims = false;
     this.wheel = null;            // { kind: 'cmd'|'emote', x, y, sel }
+    this.held = null;             // hotbar: gadget in hand (null = your gun)
+    this.inv = null;              // open inventory grid: { x, y } cursor
   }
   poll(p, dt) {
     const I = this.in;
@@ -143,6 +148,19 @@ export class P1Controller {
     if (ws?.id !== this.adsWeapon) { this.ads = false; this.adsWeapon = ws?.id; }
     if (!p.alive || (ws && ws.reloadUntil)) { this.ads = false; if (T) T.aim = false; }
 
+    // ---- inventory grid (I): the mouse moves a cursor over the items instead of looking around
+    const items = p.alive ? hotbarItems(p) : [];
+    if (I.tap('KeyI') && p.alive && !this.wheel) this.inv = this.inv ? null : { x: 0, y: 0 };
+    if (!p.alive) this.inv = null;
+    let hov = -1;
+    if (this.inv) {
+      const rows = Math.ceil(items.length / INV_COLS), W = INV_COLS * INV_CELL / 2, H = rows * INV_CELL / 2;
+      this.inv.x = Math.max(-W + 1, Math.min(W - 1, this.inv.x + I.mouse.dx)); this.inv.y = Math.max(-H + 1, Math.min(H - 1, this.inv.y + I.mouse.dy));
+      I.mouse.dx = I.mouse.dy = 0;
+      hov = Math.floor((this.inv.y + H) / INV_CELL) * INV_COLS + Math.floor((this.inv.x + W) / INV_CELL);
+      if (hov >= items.length) hov = -1;
+    }
+
     // ---- look
     const zoomF = p.zoom && def ? 1 / (def.zoom || def.ads || 1) : 1;
     const s = 0.0022 * I.sens * zoomF;
@@ -165,9 +183,8 @@ export class P1Controller {
       inp.bail = !!p.ride && I.tap('KeyF');
       inp.vfire = !!p.ride && I.k('Space');   // vehicle weapon (cannon / mounted MG) while driving
       inp.reload = I.k('KeyR') || I.tap('KeyR');
-      inp.swap = I.k('KeyQ') || I.mouse.wheel !== 0;
-      if (I.k('Digit1') && p.cur !== 0) inp.swap = true;
-      if (I.k('Digit2') && p.cur !== 1) inp.swap = true;
+      inp.swap = I.k('KeyQ');
+      if (inp.swap) this.held = null;
       inp.gren = I.tap('KeyG');
       inp.cam = I.tap('KeyV');
       inp.xray = I.tap('KeyX');
@@ -182,6 +199,29 @@ export class P1Controller {
         inp.vfire = inp.vfire || T.held.vfire;
       }
     }
+    // ---- hotbar: pick a slot (keys, wheel, tap, inventory click); a gadget in hand is used by the fire button
+    if (p.alive && !this.wheel) {
+      const pick = it => { if (!it) return; if (it.k === 'w') { inp.slot = it.i; this.held = null; } else this.held = it.id; };
+      const curIdx = this.held ? items.findIndex(it => it.id === this.held) : items.findIndex(it => it.k === 'w' && it.i === p.cur);
+      for (let n = 0; n < 10; n++) if (I.tap('Digit' + ((n + 1) % 10))) pick(items[n]);
+      if (I.mouse.wheel && !this.inv) pick(items[(((curIdx + Math.sign(I.mouse.wheel)) % items.length) + items.length) % items.length]);
+      if (I.hbPick != null) { pick(items[I.hbPick]); I.hbPick = null; this.inv = null; }
+      if (this.held && !items.some(it => it.id === this.held)) this.held = null;   // used up (e.g. the last airstrike)
+      const fireEdge = inp.fire && !this.fireWas;
+      this.fireWas = inp.fire;
+      if (this.inv) {
+        inp.fire = false;
+        if (fireEdge) { if (hov >= 0) pick(items[hov]); this.inv = null; }
+      } else if (this.held) {
+        inp.fire = false; this.ads = false;
+        if (fireEdge) {
+          const k = this.held;
+          if (k === 'gren' || k === 'cam' || k === 'xray' || k === 'med') inp[k] = true; else inp.use = k;
+          this.held = null;
+        }
+      }
+    } else { this.held = null; this.fireWas = false; }
+    p._hb = { held: this.held, inv: !!this.inv, hov, cx: this.inv ? this.inv.x : 0, cy: this.inv ? this.inv.y : 0 };
     if (!p.alive) for (let i = 0; i < INSERTIONS.length; i++) if (I.tap('Digit' + (i + 1))) { inp.ins = INSERTIONS[i].id; localStorage.setItem('fpsg1.ins', inp.ins); }
     inp.zoom = this.ads;
     inp.crouch = this.crouchT || I.k('ControlLeft') || !!(T && T.crouch);

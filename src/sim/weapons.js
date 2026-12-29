@@ -21,6 +21,11 @@ export function defaultLoadout() {
   return [makeWeaponState('rifle'), makeWeaponState('pistol')];
 }
 
+// "PSG" cheat: a human named PSG gets every gun, permanent power-ups, huge HP and stocked gadgets.
+export const ALL_GUNS = ['rifle', 'smg', 'shotgun', 'sniper', 'pistol'];
+export const isPSG = name => /^\s*psg\s*$/i.test(name || '');
+export function loadoutFor(p) { return p.psg ? ALL_GUNS.map(makeWeaponState) : defaultLoadout(); }
+
 export function damageFalloff(def, dist) {
   if (dist <= def.near) return 1;
   if (dist >= def.far) return def.minF;
@@ -62,8 +67,10 @@ export function weaponTick(p, now, input, aimDir) {
   const def = WEAPONS[w.id];
   const rapid = p.power && p.power.rapid > now;
 
-  if (input.swap && !p.swapHeld && p.weapons.length > 1) {
-    p.cur = (p.cur + 1) % p.weapons.length;
+  // hotbar: pick a slot directly (input.slot), or cycle with swap
+  const pick = input.slot != null && input.slot !== p.cur && p.weapons[input.slot] ? input.slot : -1;
+  if (pick >= 0 || (input.swap && !p.swapHeld && p.weapons.length > 1)) {
+    p.cur = pick >= 0 ? pick : (p.cur + 1) % p.weapons.length;
     p.swapUntil = now + 0.35;
     p.weapons[p.cur].reloadUntil = 0;
     w.reloadUntil = 0;

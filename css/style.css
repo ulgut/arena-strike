@@ -252,3 +252,36 @@ body.touchmode .wheel { pointer-events: auto; }
 #scorebar .clock.low { color: #ff6060; animation: pulse .5s infinite alternate; }
 .sb-team tr.me td { background: #ffffff14; font-weight: 800; }
 .sb-team.ffa td:nth-child(2), .sb-team.ffa th:nth-child(2) { text-align: left !important; }
+
+/* hotbar (Minecraft-style) + inventory grid */
+.hotbar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 520px); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: auto; }
+.hb-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; background: #0008; padding: 4px; border-radius: 6px; border: 1px solid #ffffff22; }
+.hb-slot { position: relative; width: 46px; height: 46px; border: 2px solid #ffffff30; border-radius: 4px; background: #1a1d22cc; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; user-select: none; }
+.hb-slot.on { border-color: #fff; background: #3a3f48ee; box-shadow: 0 0 0 2px #ff6a3d, 0 0 14px #ff6a3d88; transform: translateY(-3px); }
+.hb-slot.cd { opacity: .45; }
+.hb-slot.hb-sk { border-color: #ffd27a99; background: #3a2e14cc; }
+.hb-ico { font-size: 18px; line-height: 1; }
+.hb-lbl { font-size: 8.5px; font-weight: 800; letter-spacing: .5px; color: #cfd6e2; margin-top: 2px; }
+.hb-key { position: absolute; left: 3px; top: 1px; font-size: 10px; color: #fffa; font-weight: 700; }
+.hb-n { position: absolute; right: 3px; bottom: 1px; font-size: 10px; font-weight: 800; color: #ffd27a; text-shadow: 0 1px 2px #000; }
+.hb-hint { background: #000b; padding: 4px 12px; border-radius: 4px; font-size: 13px; }
+.hb-hint kbd { font-size: 10px; }
+.invgrid { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); width: max-content; background: #111418ee; border: 2px solid #ffffff33; border-radius: 10px; padding: 14px 16px; z-index: 6; pointer-events: auto; }
+.inv-title { font-weight: 800; letter-spacing: 2px; margin-bottom: 10px; }
+.inv-title small { font-weight: 400; letter-spacing: 0; color: #9aa5b5; margin-left: 8px; font-size: 12px; }
+.inv-cells { display: grid; gap: 8px; }
+.inv-cells .hb-slot { width: auto; height: 102px; padding: 4px; }
+.inv-cells .hb-slot.hov { border-color: #ff6a3d; background: #3a2a22ee; }
+.inv-cells .hb-ico { font-size: 28px; }
+.hb-name { font-size: 11px; font-weight: 700; margin-top: 3px; text-align: center; }
+.hb-desc { font-size: 9px; color: #9aa5b5; text-align: center; line-height: 1.15; }
+.pw.psg { background: linear-gradient(90deg, #1e3c8acc, #c8102ecc); }
+body.touchmode .hotbar { bottom: 6px; }
+body.touchmode .hb-slot { width: 40px; height: 40px; }
+body.touchmode .hb-ico { font-size: 16px; }
+@media (max-width: 900px) { .hotbar { max-width: calc(100% - 300px); } }
+body.touchmode .hotbar { max-width: 62%; }
+.hb-row.many .hb-slot { width: 40px; height: 42px; }
+.hb-row.many .hb-ico { font-size: 16px; }
+.hb-row.many .hb-lbl { font-size: 7.5px; }
+.hb-row.many .hb-lbl { display: none; }

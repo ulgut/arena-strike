@@ -1,10 +1,11 @@
 // Client session: simulates the local player (movement + weapon) for instant response, sends state +
 // fire commands to the host, and renders everyone else interpolated from host snapshots.
+import { PSG } from '../sim/game.js';
 import { World, rayAABB } from '../sim/world.js';
 import { MAP_BY_ID } from '../sim/maps.js';
 import { makePickups } from '../sim/game.js';
 import { movePlayer } from '../sim/movement.js';
-import { WEAPONS, defaultLoadout, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
+import { WEAPONS, defaultLoadout, loadoutFor, isPSG, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
 import { EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_H, PLAYER_R, MAX_HP, SPRINT_SPEED } from '../sim/constants.js';
 import { dropStep, DROP_CODE, DROP_NAME, heliPos } from '../sim/drop.js';
 import { P1Controller, HELP, insertionPref, latch } from '../client/input.js';
@@ -69,7 +70,8 @@ export class ClientSession {
       kills: 0, deaths: 0, streak: 0, bestStreak: 0, power: { speed: 0, damage: 0, rapid: 0 }, protectUntil: 0,
     };
     if (r.id === this.myId) {
-      Object.assign(p, { weapons: defaultLoadout(), cur: 0, fireHeld: false, swapHeld: false, swapUntil: 0, sq: 0 });
+      Object.assign(p, { psg: isPSG(r.name), inv: { uav: 0, drone: 0, airstrike: 0, nuke: 0 } });
+      Object.assign(p, { weapons: loadoutFor(p), cur: 0, fireHeld: false, swapHeld: false, swapUntil: 0, sq: 0 });
       delete p.wid;
     }
     this.players.set(r.id, p);
@@ -117,6 +119,8 @@ export class ClientSession {
       [me.gren, me.grenRegen, me.camCd, me.xrayUntil, me.xrayCd, me.medkits, me.healUntil] = m.me.gd || [0, 0, 0, 0, 0, 0, 0];
       this.rv = new Set(m.me.rv || []);
       me.dual = !!m.me.du;
+      if (m.me.iv) [me.inv.uav, me.inv.drone, me.inv.airstrike, me.inv.nuke] = m.me.iv;
+      me.grenMax = m.me.gm || 0;
     }
   }
 
@@ -131,7 +135,7 @@ export class ClientSession {
         case 'spawn':
           if (e.id === this.myId) {
             Object.assign(me, { x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, yaw: e.yaw, pitch: 0, alive: true, onGround: true, crouch: false,
-              weapons: defaultLoadout(), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: e.heli ? 'heli' : null, heli: e.heli || null, jumpDelay: e.jd || 0, seatOff: e.so || 0, dropT: this.time, gren: 2, camCd: 0,
+              weapons: loadoutFor(me), cur: 0, swapUntil: 0, sq: e.sq, protectUntil: e.pu, hp: me.maxHp, shield: 0, drop: e.heli ? 'heli' : null, heli: e.heli || null, jumpDelay: e.jd || 0, seatOff: e.so || 0, dropT: this.time, gren: 2, camCd: 0,
               ride: e.ride ? { ...e.ride, cum: measure(e.ride.path), armor: 1 } : null });
           } else {
             const p = this.players.get(e.id);
@@ -194,7 +198,7 @@ export class ClientSession {
       // substep movement for stable collisions
       const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
       me.sprint = !!inp.sprint && (inp.fwd || 0) > 0.5 && !inp.zoom && !inp.fire && !me.crouch && me.onGround;
-      const speedMul = (me.power.speed > t ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (me.sprint ? SPRINT_SPEED : 1);
+      const speedMul = (me.psg ? PSG.speed : 1) * (me.power.speed > t ? 1.4 : 1) * (inp.zoom ? 0.7 : 1) * (me.sprint ? SPRINT_SPEED : 1);
       let canShoot = true;
       if (me.drop) {
         canShoot = dropStep(this.world, me, inp, t, dt, me.heli, speedMul);
@@ -225,6 +229,7 @@ export class ClientSession {
       if (inp.cam) this.link.send({ t: 'g', k: 'cam', d });
       if (inp.xray) this.link.send({ t: 'g', k: 'xray', d });
       if (inp.med) this.link.send({ t: 'g', k: 'med', d });
+      if (inp.use) this.link.send({ t: 'g', k: inp.use, d });
     } else { me.vx = me.vz = 0; me.zoom = false; }
     if (inp.cmd) this.link.send({ t: 'cmd', c: inp.cmd, d: forwardFrom(me.yaw, me.pitch) });
     if (inp.emote) this.link.send({ t: 'emote', e: inp.emote });

@@ -3,6 +3,7 @@ import { TEAMS, STREAK_REWARDS, COMMANDS, EMOTES } from '../sim/constants.js';
 import { KILL_NAMES, GREN_MAX } from '../sim/gadgets.js';
 import { INSERTIONS } from '../sim/vehicles.js';
 import { WEAPONS } from '../sim/weapons.js';
+import { hotbarItems, itemStatus, ITEM_INFO, itemName, INV_COLS, INV_CELL } from './hotbar.js';
 import { wid } from './render.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -58,14 +59,15 @@ export class Hud {
         <div class="death hidden"></div>
         <div class="bottom-left"><div class="hpnum"></div><div class="bars"><div class="hpbar"><i></i></div><div class="shbar"><i></i></div></div></div>
         <div class="wheel hidden"></div>
-        <div class="bottom-right"><div class="gadgets"></div><div class="wname"></div><div class="ammo"></div><div class="slots"></div></div>
+        <div class="bottom-right"><div class="wname"></div><div class="ammo"></div></div>
+        <div class="hotbar"></div><div class="invgrid hidden"></div>
         <div class="prot hidden">SPAWN PROTECTED</div>`;
       this.viewsEl.appendChild(el);
       const q = s => el.querySelector(s);
       return {
         pid, el, xhair: q('.xhair'), hitm: q('.hitm'), hp: q('.hpnum'), hpbar: q('.hpbar i'), shbar: q('.shbar i'), shwrap: q('.shbar'),
-        wname: q('.wname'), ammo: q('.ammo'), slots: q('.slots'), powers: q('.powers'), streak: q('.streak'), center: q('.center'),
-        mm: q('.minimap'), mmT: 0, ridebar: q('.ridebar'), dropbar: q('.dropbar'), gadgets: q('.gadgets'), wheel: q('.wheel'), wheelKey: null,
+        wname: q('.wname'), ammo: q('.ammo'), hotbar: q('.hotbar'), invgrid: q('.invgrid'), powers: q('.powers'), streak: q('.streak'), center: q('.center'),
+        mm: q('.minimap'), mmT: 0, ridebar: q('.ridebar'), dropbar: q('.dropbar'), wheel: q('.wheel'), wheelKey: null,
         death: q('.death'), vignette: q('.vignette'), scope: q('.scope'), dmgind: q('.dmgind'), prot: q('.prot'),
         hitT: 0, centerT: 0, vigT: 0, last: {},
       };
@@ -191,14 +193,17 @@ export class Hud {
       const reloading = ws && ws.reloadUntil > state.time;
       const rapid = p.power && p.power.rapid > state.time;
       set(v, 'ammo', v.ammo, reloading ? '<span class="rl">RELOADING</span>' : ws ? `${rapid ? '∞' : ws.mag}<small>/${def.mag}</small>` : '');
-      const slots = p.weapons ? p.weapons.map((x, i) => `<span class="${i === p.cur ? 'on' : ''}">${i + 1} ${WEAPONS[x.id].name}</span>`).join('') : '';
-      set(v, 'slots', v.slots, slots);
+      this.drawHotbar(v, p, state);
       // powerups
       let pw = '';
       for (const k of ['speed', 'damage', 'rapid']) {
         const until = p.power && p.power[k];
-        if (until > state.time) pw += `<div class="pw" style="--c:${POWER_INFO[k][2]}">${POWER_INFO[k][0]} ${POWER_INFO[k][1]} <b>${Math.ceil(until - state.time)}</b></div>`;
+        if (until > state.time) pw += `<div class="pw" style="--c:${POWER_INFO[k][2]}">${POWER_INFO[k][0]} ${POWER_INFO[k][1]} <b>${until - state.time > 1e5 ? '∞' : Math.ceil(until - state.time)}</b></div>`;
       }
+      if (p.psg) pw = '<div class="pw psg" style="--c:#1e5bd8">⚽ <b>PSG MODE</b></div>' + pw;
+      if (p.dual) pw += '<div class="pw" style="--c:#ffd27a">🔫🔫 <b>DUAL WIELD</b></div>';
+      if (p.alive && p.xrayUntil > state.time) pw += `<div class="pw" style="--c:#7cf">👁 X-ray <b>${Math.ceil(p.xrayUntil - state.time)}</b></div>`;
+      if (p.alive && p.healUntil > state.time) pw += '<div class="pw" style="--c:#6f6">➕ <b>healing</b></div>';
       if (p.shield > 0) pw += `<div class="pw" style="--c:#5af">🛡 Shield <b>${Math.ceil(p.shield)}</b></div>`;
       set(v, 'powers', v.powers, pw);
       const next = STREAK_REWARDS.find(r => r.streak > (p.streak || 0));
@@ -238,11 +243,6 @@ export class Hud {
         v.death.classList.remove('hidden');
       } else v.death.classList.add('hidden');
       const xrOn = !!(p.alive && p.xrayUntil > state.time), xrLeft = Math.max(0, (p.xrayCd || 0) - state.time);
-      const gr = p.gren ?? 0, camLeft = Math.max(0, (p.camCd || 0) - state.time), grenLeft = p.grenRegen ? Math.max(0, p.grenRegen - state.time) : 0;
-      set(v, 'gadgets', v.gadgets, `<span title="Frag grenade">💣 ${'●'.repeat(gr)}${'○'.repeat(Math.max(0, GREN_MAX - gr))}${gr < GREN_MAX && grenLeft ? ` <small>${Math.ceil(grenLeft)}s</small>` : ''} <kbd>G</kbd></span>
-        <span title="Security camera">📷 ${camLeft > 0 ? `<small>${Math.ceil(camLeft)}s</small>` : 'ready'} <kbd>V</kbd></span>
-        <span title="Medkits">➕ ${'●'.repeat(p.medkits || 0)}${'○'.repeat(Math.max(0, 3 - (p.medkits || 0)))}${p.healUntil > state.time ? ' <b class="healing">healing</b>' : ''} <kbd>H</kbd></span>
-        <span title="X-ray">👁 ${xrOn ? `<b class="xron">${Math.ceil(p.xrayUntil - state.time)}s</b>` : xrLeft > 0 ? `<small>${Math.ceil(xrLeft)}s</small>` : 'ready'} <kbd>X</kbd></span>${p.dual ? '<span class="dualtag">DUAL WIELD</span>' : ''}`);
       v.el.classList.toggle('xray', xrOn);
       v.mmT -= dt;
       if (v.mmT <= 0) { v.mmT = 1 / 20; this.drawMinimap(v, p, state); }
@@ -265,6 +265,34 @@ export class Hud {
   }
 
   // radial wheel (commands / emotes) driven by the controller's wheel state
+  // Hotbar (bottom centre) + inventory grid (I). Slots are clickable/tappable (-> 'hotbar-pick').
+  drawHotbar(v, p, state) {
+    if (!v.hbWired) {
+      v.hbWired = true;
+      const onPick = e => { const s = e.target.closest('[data-slot]'); if (!s) return; e.preventDefault(); e.stopPropagation(); dispatchEvent(new CustomEvent('hotbar-pick', { detail: +s.dataset.slot })); };
+      v.hotbar.addEventListener('pointerdown', onPick); v.invgrid.addEventListener('pointerdown', onPick);
+    }
+    const hb = p._hb || {};
+    const show = p.alive && p.weapons && !(p.ride && p.ride.phase === 'auto') && p.drop !== 'heli' && p.drop !== 'exit';
+    if (!show) { set(v, 'hotbar', v.hotbar, ''); v.invgrid.classList.add('hidden'); return; }
+    const items = hotbarItems(p), now = state.time;
+    const sel = hb.held ? items.findIndex(it => it.id === hb.held) : items.findIndex(it => it.k === 'w' && it.i === p.cur);
+    const slot = (it, i, big) => {
+      const st = itemStatus(p, it, now), inf = ITEM_INFO[it.id];
+      return `<div class="hb-slot ${i === sel ? 'on' : ''} ${st.ready ? '' : 'cd'} ${it.k === 's' ? 'hb-sk' : ''} ${big && i === hb.hov ? 'hov' : ''}" data-slot="${i}">
+        <span class="hb-key">${i < 10 ? (i + 1) % 10 : ''}</span><span class="hb-ico">${inf.icon}</span><span class="hb-lbl">${inf.short}</span><span class="hb-n">${st.txt}</span>
+        ${big ? `<span class="hb-name">${itemName(it.id)}</span><span class="hb-desc">${inf.desc}${inf.key ? ` · <kbd>${inf.key}</kbd>` : ''}</span>` : ''}</div>`;
+    };
+    const held = hb.held && ITEM_INFO[hb.held];
+    const hint = held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · <b>click</b> to ${held.verb} · <kbd>Q</kbd> back to your gun</div>` : '';
+    set(v, 'hotbar', v.hotbar, hint + `<div class="hb-row ${items.length > 10 ? 'many' : ''}">${items.map((it, i) => slot(it, i, false)).join('')}</div>`);
+    v.invgrid.classList.toggle('hidden', !hb.inv);
+    if (hb.inv) {
+      set(v, 'invgrid', v.invgrid, `<div class="inv-title">INVENTORY <small>move the mouse to an item, click to take it · <kbd>I</kbd> close</small></div>
+        <div class="inv-cells" style="grid-template-columns: repeat(${INV_COLS}, ${INV_CELL - 8}px)">${items.map((it, i) => slot(it, i, true)).join('')}</div>`);
+    }
+  }
+
   drawWheel(i, wheel) {
     const v = this.views[i];
     if (!v) return;

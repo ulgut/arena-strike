@@ -7,6 +7,8 @@ import { heliPos } from './drop.js';
 export const GREN_MAX = 2, GREN_REGEN = 14, GREN_FUSE = 2.0, GREN_SPEED = 17;
 export const CAM_COOLDOWN = 18, CAM_RANGE = 45, CAM_HALF_FOV = 1.1;
 export const XRAY_TIME = 6, XRAY_COOLDOWN = 25, XRAY_RANGE = 70;
+// kill-streak gadgets are stored in your inventory (hotbar) and used when you choose; bots use them at once
+export const STREAK_ITEMS = ['uav', 'drone', 'airstrike', 'nuke'];
 export const KILL_NAMES = { ram: '🚙 ROADKILL', grenade: 'Grenade', drone: 'Attack Drone', airstrike: 'Airstrike', nuke: '☢ NUKE' };
 const G = 24;
 
@@ -25,6 +27,13 @@ const eyeOf = p => [p.x, p.y + (p.crouch ? CROUCH_EYE : EYE_H), p.z];
 export function useGadget(g, p, kind, dir, origin) {
   if (!p.alive || g.over) return false;
   const now = g.time;
+  if (STREAK_ITEMS.includes(kind)) {
+    if (!p.inv || !(p.inv[kind] > 0) || (kind === 'nuke' && g.nuke)) return false;
+    p.inv[kind]--;
+    streakReward(g, p, kind);
+    g.events.push({ type: 'used', id: p.id, kind });
+    return true;
+  }
   const o = origin || eyeOf(p);
   if (kind === 'gren') {
     if (p.gren <= 0 || now < (p.grenCd || 0)) return false;
@@ -153,7 +162,7 @@ export function stepGadgets(g, dt) {
   // grenade regen + medkit healing over time
   for (const p of g.players.values()) {
     if (p.alive && p.healUntil > now) p.hp = Math.min(p.maxHp, p.hp + p.healRate * dt);
-    if (p.grenRegen && now >= p.grenRegen) { p.gren = Math.min(GREN_MAX, (p.gren || 0) + 1); p.grenRegen = p.gren < GREN_MAX ? now + GREN_REGEN : 0; }
+    if (p.grenRegen && now >= p.grenRegen) { p.gren = Math.min(p.grenMax || GREN_MAX, (p.gren || 0) + 1); p.grenRegen = p.gren < (p.grenMax || GREN_MAX) ? now + (p.psg ? 1 : GREN_REGEN) : 0; }
   }
   // grenades: ballistic + bounces
   for (const gr of g.grenades) {
