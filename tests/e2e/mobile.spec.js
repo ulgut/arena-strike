@@ -4,7 +4,7 @@ import { boot, me, until } from './helpers.js';
 const { defaultBrowserType, ...iphone } = devices['iPhone 13 landscape'];
 test.use({ ...iphone });
 
-test('mobile landscape: touch controls move, look, fire and pull the parachute; portrait shows rotate prompt', async ({ page }) => {
+test('mobile landscape: touch controls move, look, fire, pull the parachute and use the hotbar; portrait shows rotate prompt', async ({ page }) => {
   const errors = await boot(page, { quality: null });
   expect(await page.evaluate(() => window.__fps.renderer.quality)).toBe('low');
   await page.locator('[data-go="setup"][data-mode="solo"]').tap();
@@ -32,6 +32,13 @@ test('mobile landscape: touch controls move, look, fire and pull the parachute; 
   expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeGreaterThan(1);
   expect(Math.abs(b.yaw - a.yaw)).toBeGreaterThan(0.1);
   expect(b.mag).toBeLessThan(30);
+  // hotbar: tapping a slot (through the touch layer) puts the grenade in hand; FIRE throws it
+  const slot = await page.locator('.hotbar .hb-slot', { hasText: 'NADE' }).boundingBox();
+  const gren0 = await page.evaluate(() => { const s = window.__fps.session; return s.game.players.get(s.localIds[0]).gren; });
+  await touch('touchStart', [{ x: slot.x + slot.width / 2, y: slot.y + slot.height / 2, id: 4 }]); await touch('touchEnd', []);
+  await expect.poll(() => page.evaluate(() => { const s = window.__fps.session; const p = s.game.players.get(s.localIds[0]); return p._hb && p._hb.held; })).toBe('gren');
+  await touch('touchStart', [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 5 }]); await page.waitForTimeout(150); await touch('touchEnd', []);
+  await expect.poll(() => page.evaluate(() => { const s = window.__fps.session; return s.game.players.get(s.localIds[0]).gren; })).toBe(gren0 - 1);
   await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
   await page.waitForTimeout(300);
   await page.setViewportSize({ width: 390, height: 844 });

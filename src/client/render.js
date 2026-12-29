@@ -144,7 +144,7 @@ export class Renderer {
     // static geometry: streamed in 64 m chunks. Each chunk is one lit mesh (a geometry group per material) + one
     // unlit neon mesh; chunks beyond the fog are hidden every frame, and the camera frustum culls the rest.
     // Boxes bigger than a chunk (ground slabs, outer walls) are split at chunk borders so every piece culls locally.
-    const CH = 64;
+    const CH = 96;
     const chunkMap = new Map();
     const chunkOf = (x, z) => { const i = Math.floor(x / CH), j = Math.floor(z / CH), k = i + ',' + j; if (!chunkMap.has(k)) chunkMap.set(k, { i, j, groups: new Map() }); return chunkMap.get(k); };
     map.boxes.forEach((b, i) => {

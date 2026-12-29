@@ -207,7 +207,7 @@ export class P1Controller {
       if (I.mouse.wheel && !this.inv) pick(items[(((curIdx + Math.sign(I.mouse.wheel)) % items.length) + items.length) % items.length]);
       if (I.hbPick != null) { pick(items[I.hbPick]); I.hbPick = null; this.inv = null; }
       if (this.held && !items.some(it => it.id === this.held)) this.held = null;   // used up (e.g. the last airstrike)
-      const fireEdge = inp.fire && !this.fireWas;
+      const fireEdge = (inp.fire && !this.fireWas) || ((this.held || this.inv) && I.tap('Mouse0'));   // latched: a very short click/tap still counts
       this.fireWas = inp.fire;
       if (this.inv) {
         inp.fire = false;

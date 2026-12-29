@@ -41,6 +41,16 @@ export function initAudio() {
   for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 3.5); }
   shaper.curve = curve;
 }
+// test hook (no UI): audio context state, active voices and current output level (RMS) of the master bus
+let probeAn = null;
+export function _audioProbe() {
+  if (!ctx) return null;
+  if (!probeAn) { probeAn = ctx.createAnalyser(); probeAn.fftSize = 2048; master.connect(probeAn); }
+  const d = new Float32Array(probeAn.fftSize); probeAn.getFloatTimeDomainData(d);
+  let e = 0; for (const v of d) e += v * v;
+  return { state: ctx.state, voices, rms: Math.sqrt(e / d.length), t: ctx.currentTime };
+}
+
 export function setVolume(v) { localStorage.setItem('fpsg1.vol', v); if (master) master.gain.value = v; }
 
 // output chain for one sound: [source] -> gain -> lowpass(distance) -> panner -> compressor (+ reverb send)

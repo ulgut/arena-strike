@@ -32,6 +32,10 @@ test(`online (${variant}): invite -> friend opens it -> reply -> host clicks it 
   await host.locator('#lobby-start').click();
   await cli.locator('#ctp-resume').click(); await host.locator('#ctp-resume').click();
   await expect.poll(() => cli.evaluate(() => window.__fps.session && window.__fps.session.snaps.length), { timeout: 30_000 }).toBeGreaterThan(5);
+  // both machines generated the identical procedural map from the shared seed + size
+  const hostMap = await host.evaluate(() => { const m = window.__fps.session.game.map; return { key: m.key, boxes: m.boxes.length, b7: JSON.stringify(m.boxes[7]) }; });
+  const cliMap = await cli.evaluate(() => { const m = window.__fps.session.map; return { key: m.key, boxes: m.boxes.length, b7: JSON.stringify(m.boxes[7]) }; });
+  expect(cliMap).toEqual(hostMap);
 
   await cli.evaluate(() => { const s = window.__fps.session, me = s.me; delete me.heli; Object.assign(me, { drop: null, ride: null, alive: true, y: s.world.groundBelow(me.x, 200, me.z), onGround: true }); });
   await host.evaluate(() => { const g = window.__fps.session.game; const p = [...g.players.values()].find(q => q.name === 'Joiner'); window.__shots = 0; const o = g.drainEvents.bind(g); g.drainEvents = () => { const e = o(); window.__shots += e.filter(x => x.type === 'shot' && x.s === p.id).length; return e; }; });
