@@ -35,5 +35,5 @@ test('dual wield goes to the top fragger 5 kills from the end', async ({ page })
     const s = window.__fps.session, g = s.game, p = g.players.get(s.localIds[0]);
     p.kills = 6; g.teamScores[p.team] = 5; g.updateDual();
   });
-  await expect(page.locator('.dualtag')).toBeVisible();
+  await expect(page.locator('.powers').getByText('DUAL WIELD')).toBeVisible();
 });

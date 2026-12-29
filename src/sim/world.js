@@ -74,25 +74,48 @@ export class World {
       if (t >= 0 && t < best) { best = t; nx = 0; ny = 1; nz = 0; }
     }
     const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
-    const boxes = this.solid;
-    for (let i = 0; i < boxes.length; i++) {
-      const b = boxes[i];
-      let t1 = (b.minX - ox) * ix, t2 = (b.maxX - ox) * ix;
-      let tmin = Math.min(t1, t2), tmax = Math.max(t1, t2), ax = 0;
-      t1 = (b.minY - oy) * iy; t2 = (b.maxY - oy) * iy;
-      let a = Math.min(t1, t2), c = Math.max(t1, t2);
-      if (a > tmin) { tmin = a; ax = 1; }
-      if (c < tmax) tmax = c;
-      t1 = (b.minZ - oz) * iz; t2 = (b.maxZ - oz) * iz;
-      a = Math.min(t1, t2); c = Math.max(t1, t2);
-      if (a > tmin) { tmin = a; ax = 2; }
-      if (c < tmax) tmax = c;
-      if (tmax >= Math.max(tmin, 0) && tmin < best && tmin >= 0) {
-        best = tmin;
-        nx = ax === 0 ? -Math.sign(dx) : 0; ny = ax === 1 ? -Math.sign(dy) : 0; nz = ax === 2 ? -Math.sign(dz) : 0;
+    // walk the XZ grid cells along the ray (DDA) and only test boxes registered there; stop once the next
+    // cell starts beyond the closest hit so far (big maps have thousands of boxes)
+    const s = ++this.stamp, n = this.n, C = CELL, off = this.half;
+    let cx = Math.floor((ox + off) / C), cz = Math.floor((oz + off) / C);
+    const stX = dx > 0 ? 1 : -1, stZ = dz > 0 ? 1 : -1;
+    const tdX = dx !== 0 ? Math.abs(C / dx) : Infinity, tdZ = dz !== 0 ? Math.abs(C / dz) : Infinity;
+    let tmX = dx !== 0 ? (((cx + (dx > 0 ? 1 : 0)) * C - off) - ox) / dx : Infinity;
+    let tmZ = dz !== 0 ? (((cz + (dz > 0 ? 1 : 0)) * C - off) - oz) / dz : Infinity;
+    let tEnter = 0;
+    for (let guard = 0; tEnter <= best && guard < 4096; guard++) {
+      const gx = Math.max(0, Math.min(n - 1, cx + 1)), gz = Math.max(0, Math.min(n - 1, cz + 1));
+      const list = this.grid[gz * n + gx];
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (b._s === s) continue;
+        b._s = s;
+        let t1 = (b.minX - ox) * ix, t2 = (b.maxX - ox) * ix;
+        let tmin = Math.min(t1, t2), tmax = Math.max(t1, t2), ax = 0;
+        t1 = (b.minY - oy) * iy; t2 = (b.maxY - oy) * iy;
+        let a = Math.min(t1, t2), c = Math.max(t1, t2);
+        if (a > tmin) { tmin = a; ax = 1; }
+        if (c < tmax) tmax = c;
+        t1 = (b.minZ - oz) * iz; t2 = (b.maxZ - oz) * iz;
+        a = Math.min(t1, t2); c = Math.max(t1, t2);
+        if (a > tmin) { tmin = a; ax = 2; }
+        if (c < tmax) tmax = c;
+        if (tmax >= Math.max(tmin, 0) && tmin < best && tmin >= 0) {
+          best = tmin;
+          nx = ax === 0 ? -Math.sign(dx) : 0; ny = ax === 1 ? -Math.sign(dy) : 0; nz = ax === 2 ? -Math.sign(dz) : 0;
+        }
       }
+      if (tmX < tmZ) { tEnter = tmX; tmX += tdX; cx += stX; } else { tEnter = tmZ; tmZ += tdZ; cz += stZ; }
     }
     return { t: best, nx, ny, nz, hit: best < maxDist };
+  }
+
+  // brute force (reference for tests)
+  raycastAll(ox, oy, oz, dx, dy, dz, maxDist) {
+    let best = maxDist;
+    if (dy < 0) { const t = (this.floorY - oy) / dy; if (t >= 0 && t < best) best = t; }
+    for (const b of this.solid) { const inside = ox > b.minX && ox < b.maxX && oy > b.minY && oy < b.maxY && oz > b.minZ && oz < b.maxZ; const t = inside ? -1 : rayAABB(ox, oy, oz, dx, dy, dz, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ); if (t >= 0 && t < best) best = t; }
+    return { t: best, hit: best < maxDist };
   }
 
   // Line of sight between two points.

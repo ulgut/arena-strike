@@ -19,8 +19,8 @@ for (const map of MAPS) {
     const simMs = performance.now() - t1;
     // check nobody ended inside geometry
     let stuckInside = 0;
-    for (const p of g.players.values()) if (p.alive && g.world.collide(p.x, p.y + 0.05, p.z, 0.35, 1.7)) stuckInside++;
-    console.log(`${map.id.padEnd(8)} teams=${teams} boxes=${map.boxes.length} nav=${nav.N} main=${nav.main.length} (${tNav.toFixed(0)}ms) | ` +
+    for (const p of g.players.values()) if (p.alive && !p.ride && !p.drop && g.world.collide(p.x, p.y + 0.05, p.z, 0.35, 1.7)) stuckInside++;
+    console.log(`${map.id.padEnd(8)} teams=${teams} size=${g.map.size} boxes=${g.map.boxes.length} nav=${nav.N} main=${nav.main.length} (${tNav.toFixed(0)}ms) | ` +
       `gameTime=${(steps * TICK).toFixed(0)}s over=${g.over} winner=${g.winner} scores=${g.teamScores} shots=${shots} kills=${kills} powers=${powers} pickups=${pickups} insideGeom=${stuckInside} grenades=${throws} booms=${booms} killsBy=${JSON.stringify(kw)} | sim ${(simMs / (steps * TICK) * 1000 / 1000).toFixed(2)}ms per game-second`);
   }
 }

@@ -132,7 +132,8 @@ export class Renderer {
     sun.position.copy(sd).multiplyScalar(120);
     sun.castShadow = true;
     const half = map.size / 2;
-    Object.assign(sun.shadow.camera, { left: -half - 5, right: half + 5, top: half + 5, bottom: -half - 5, near: 1, far: 320 });
+    const SH = Math.min(half + 5, 90);   // the shadow box follows the camera (see cullAndShadow)
+    Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 400 });
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.mapSize.set(this.shadowSize, this.shadowSize);
     sun.shadow.bias = -0.0004;
@@ -140,33 +141,60 @@ export class Renderer {
     sun.shadow.camera.layers.enableAll();
     scene.add(sun); scene.add(sun.target);
 
-    // static geometry, merged per material
-    const groups = new Map();
+    // static geometry: streamed in 64 m chunks. Each chunk is one lit mesh (a geometry group per material) + one
+    // unlit neon mesh; chunks beyond the fog are hidden every frame, and the camera frustum culls the rest.
+    // Boxes bigger than a chunk (ground slabs, outer walls) are split at chunk borders so every piece culls locally.
+    const CH = 64;
+    const chunkMap = new Map();
+    const chunkOf = (x, z) => { const i = Math.floor(x / CH), j = Math.floor(z / CH), k = i + ',' + j; if (!chunkMap.has(k)) chunkMap.set(k, { i, j, groups: new Map() }); return chunkMap.get(k); };
     map.boxes.forEach((b, i) => {
       if (b.hidden) return;   // decor collision volumes (the wreck model is drawn instead)
-      const key = b.mat;
-      if (!groups.has(key)) groups.set(key, { pos: [], nor: [], uv: [], col: [], idx: [] });
-      // Anti z-fighting: inflate every box by a few mm, different per box, so faces that share a plane
-      // (wall + roof slab, stairs + ground, parapets) never have identical depth and can't flicker.
-      addBox(groups.get(key), b, MAT_DEFAULTS[b.mat] || MAT_DEFAULTS.concrete, b.ground ? 0 : 0.004 + 0.004 * (i % 4));
+      const i0 = Math.floor(b.minX / CH), i1 = Math.floor((b.maxX - 1e-6) / CH), j0 = Math.floor(b.minZ / CH), j1 = Math.floor((b.maxZ - 1e-6) / CH);
+      for (let ci = i0; ci <= i1; ci++) for (let cj = j0; cj <= j1; cj++) {
+        const piece = (i0 === i1 && j0 === j1) ? b : { ...b, minX: Math.max(b.minX, ci * CH), maxX: Math.min(b.maxX, (ci + 1) * CH), minZ: Math.max(b.minZ, cj * CH), maxZ: Math.min(b.maxZ, (cj + 1) * CH) };
+        const ch = chunkOf((piece.minX + piece.maxX) / 2, (piece.minZ + piece.maxZ) / 2);
+        if (!ch.groups.has(b.mat)) ch.groups.set(b.mat, { pos: [], nor: [], uv: [], col: [], idx: [] });
+        // Anti z-fighting: inflate every box by a few mm, different per box, so faces that share a plane
+        // (wall + roof slab, stairs + ground, parapets) never have identical depth and can't flicker.
+        addBox(ch.groups.get(b.mat), piece, MAT_DEFAULTS[b.mat] || MAT_DEFAULTS.concrete, b.ground ? 0 : 0.004 + 0.004 * (i % 4));
+      }
     });
-    const neonBoxes = [];
-    for (const [key, g] of groups) {
-      const d = MAT_DEFAULTS[key] || MAT_DEFAULTS.concrete;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
-      geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
-      geo.setIndex(g.idx);
-      geo.computeBoundingSphere();
-      let m;
-      if (d.basic) m = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
-      else m = new THREE.MeshStandardMaterial({ map: getTexture(key), vertexColors: true, roughness: d.rough, metalness: d.metal || 0 });
-      const mesh = new THREE.Mesh(geo, m);
-      mesh.castShadow = !d.basic; mesh.receiveShadow = !d.basic;
-      scene.add(mesh);
+    const mats = new Map();
+    const matFor = key => {
+      if (!mats.has(key)) {
+        const d = MAT_DEFAULTS[key] || MAT_DEFAULTS.concrete;
+        mats.set(key, d.basic ? new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false })
+          : new THREE.MeshStandardMaterial({ map: getTexture(key), vertexColors: true, roughness: d.rough, metalness: d.metal || 0 }));
+      }
+      return mats.get(key);
+    };
+    this.chunks = [];
+    for (const ch of chunkMap.values()) {
+      for (const basic of [false, true]) {
+        const keys = [...ch.groups.keys()].filter(k => !!(MAT_DEFAULTS[k] || MAT_DEFAULTS.concrete).basic === basic);
+        if (!keys.length) continue;
+        const pos = [], nor = [], uv = [], col = [], idx = [], geo = new THREE.BufferGeometry(), mlist = [];
+        for (const k of keys) {
+          const g = ch.groups.get(k), base = pos.length / 3, start = idx.length;
+          pos.push(...g.pos); nor.push(...g.nor); uv.push(...g.uv); col.push(...g.col);
+          for (const v of g.idx) idx.push(v + base);
+          geo.addGroup(start, g.idx.length, mlist.length); mlist.push(matFor(k));
+        }
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        geo.setIndex(idx);
+        geo.computeBoundingSphere();
+        const mesh = new THREE.Mesh(geo, mlist);
+        mesh.castShadow = !basic; mesh.receiveShadow = !basic;
+        scene.add(mesh);
+        this.chunks.push({ obj: mesh, x: (ch.i + 0.5) * CH, z: (ch.j + 0.5) * CH, r: geo.boundingSphere.radius });
+      }
     }
+    this.sun = sun; this.sunDir = sd;
+    this.drawDist = th.fogFar + 30;
+    const neonBoxes = [];
     for (const b of map.boxes) if (b.mat === 'neon') neonBoxes.push(b);
     // floor plane (below pits)
     const ft = getTexture(th.floorMat).clone(); ft.needsUpdate = true;
@@ -213,6 +241,7 @@ export class Renderer {
       base.position.set(d.x, 0, d.z); base.rotation.y = d.yaw;
       base.add(d.kind === 'tank' ? makeTankWreck() : d.kind === 'heli' ? makeHeliWreck() : makeDebris());
       scene.add(base);
+      this.chunks.push({ obj: base, x: d.x, z: d.z, r: 8 });
       const fx = new THREE.Group(); fx.position.set(d.x, d.kind === 'heli' ? 1.5 : d.kind === 'tank' ? 1.6 : 0.3, d.z); scene.add(fx);
       const flames = [], smoke = [];
       for (let i = 0; i < 5; i++) {
@@ -488,6 +517,7 @@ export class Renderer {
 
     this.updateEnts(state, dt);
     for (const fire of this.fires || []) {
+      if (!fire.fx.visible) continue;
       for (const f of fire.flames) { const k = 0.75 + Math.sin(time * 11 + f.ph) * 0.18 + Math.sin(time * 23 + f.ph * 2) * 0.1; f.s.scale.setScalar((fire.big ? 1.6 : 1.1) * k); f.s.material.opacity = 0.75 + 0.25 * Math.sin(time * 17 + f.ph); }
       for (const sm of fire.smoke) {
         sm.t = (sm.t + dt * 0.12) % 1;
@@ -910,6 +940,7 @@ export class Renderer {
     r.setScissorTest(false);
     r.clear();
     if (!this.scene) return;
+    this.cullAndShadow();
     r.setScissorTest(true);
     for (const v of this.views) {
       const [x, y, w, h] = v.rect;
@@ -919,6 +950,23 @@ export class Renderer {
       if (v.vmRoot.visible) { r.clearDepth(); r.render(v.vmScene, v.vmCam); }
     }
     r.setScissorTest(false);
+  }
+
+  // Streaming: hide chunks/decor/fires beyond the fog for every view, and centre the sun's shadow box on the
+  // (first) camera, snapped to shadow texels so shadows don't shimmer as you move.
+  cullAndShadow() {
+    if (!this.chunks || !this.views.length) return;
+    const cams = this.views.map(v => v.cam.position), D = this.drawDist;
+    const near = (x, z, r, d = D) => cams.some(c => (c.x - x) ** 2 + (c.z - z) ** 2 < (d + r) ** 2);
+    for (const ch of this.chunks) ch.obj.visible = near(ch.x, ch.z, ch.r);
+    for (const f of this.fires || []) f.fx.visible = near(f.x, f.z, 0, Math.min(D, 160));
+    if (this.sun && this.map.size > 200) {
+      const c = cams[0], half = this.sun.shadow.camera.right, texel = (2 * half) / this.shadowSize;
+      const cx = Math.round(c.x / texel) * texel, cz = Math.round(c.z / texel) * texel;
+      this.sun.target.position.set(cx, 0, cz);
+      this.sun.position.set(cx + this.sunDir.x * 160, this.sunDir.y * 160, cz + this.sunDir.z * 160);
+      this.sun.target.updateMatrixWorld();
+    }
   }
 
   // project a world point into a view's normalized screen coords (for HUD hit indicators)

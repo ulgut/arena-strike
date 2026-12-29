@@ -8,7 +8,7 @@ import { Hud, scoreboardHTML } from './client/hud.js';
 import { initAudio, sfx, setVolume } from './client/audio.js';
 import { recordMatch, boardRows, clearBoard } from './client/leaderboard.js';
 import { Game } from './sim/game.js';
-import { MAPS, MAP_BY_ID } from './sim/maps.js';
+import { MAPS, MAP_BY_ID, MAP_SIZES, getMap, randomSeed } from './sim/maps.js';
 import { TEAMS, EMOTES } from './sim/constants.js';
 import { Online } from './net/online.js';
 
@@ -16,7 +16,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const cfg = Object.assign({ mode: 'solo', mapId: 'foundry', teams: 2, teamSize: 5, diff: 'hard', target: 50, time: 10, ffa: false, ffaSize: 8, p1team: 0, p2team: 1, soloteam: 0 },
+const cfg = Object.assign({ mode: 'solo', mapId: 'foundry', teams: 2, teamSize: 5, diff: 'hard', target: 50, time: 10, mapSize: 'large', ffa: false, ffaSize: 8, p1team: 0, p2team: 1, soloteam: 0 },
   JSON.parse(localStorage.getItem('fpsg1.cfg') || '{}'));
 if (cfg.mode === 'split') cfg.mode = 'solo';
 const saveCfg = () => localStorage.setItem('fpsg1.cfg', JSON.stringify(cfg));
@@ -142,7 +142,7 @@ function loop(t) {
 // Slow camera orbit around the selected map behind the menu.
 let showcaseState = null;
 function showcase(mapId) {
-  const map = MAP_BY_ID[mapId];
+  const map = getMap(mapId, 1, cfg.mapSize);
   renderer.setViews(['__cam']);
   renderer.loadMap(map);
   renderer.setPickups([]);
@@ -221,7 +221,7 @@ function showPauseOverlay() {
 class LocalSession {
   constructor(c) {
     this.pausable = true;
-    const g = this.game = new Game({ mapId: c.mapId, teams: c.ffa ? c.ffaSize : c.teams, ffa: !!c.ffa, killTarget: c.target ?? 50, timeLimit: (c.time ?? 10) * 60, botLevel: c.diff });
+    const g = this.game = new Game({ mapId: c.mapId, seed: c.seed || randomSeed(), mapSize: c.mapSize, teams: c.ffa ? c.ffaSize : c.teams, ffa: !!c.ffa, killTarget: c.target ?? 50, timeLimit: (c.time ?? 10) * 60, botLevel: c.diff });
     const nm = names();
     const humans = [{ name: nm.p1, team: c.ffa ? 0 : Math.min(c.soloteam, c.teams - 1), ctrl: new P1Controller(input, 0), label: '' }];
     this.locals = humans.map(h => ({ pid: g.addPlayer({ name: h.name, team: h.team, aimAssist: !!h.assist }).id, ctrl: h.ctrl }));
@@ -392,7 +392,7 @@ function setupMenu() {
     else showScreen(b.dataset.go);
   });
   // map cards
-  $('#map-cards').innerHTML = MAPS.map(m => `<button class="card" data-map="${m.id}"><b>${m.name}</b><small>${m.desc}</small><br><small>${m.size}×${m.size} m</small></button>`).join('');
+  $('#map-cards').innerHTML = MAPS.map(m => `<button class="card" data-map="${m.id}"><b>${m.name}</b><small>${m.desc}</small></button>`).join('');
   const syncMaps = () => $$('#map-cards .card').forEach(c => c.classList.toggle('on', c.dataset.map === cfg.mapId));
   $('#map-cards').onclick = e => { const c = e.target.closest('.card'); if (!c) return; cfg.mapId = c.dataset.map; saveCfg(); syncMaps(); showcase(cfg.mapId); sfx('click'); };
   syncMaps();
@@ -403,6 +403,7 @@ function setupMenu() {
   seg('#seg-teams', null, () => cfg.teams, v => { cfg.teams = +v; for (const k of ['p1team', 'p2team', 'soloteam']) cfg[k] = Math.min(cfg[k], cfg.teams - 1); }, renderTeamSegs);
   seg('#seg-size', [1, 2, 3, 4, 5, 6, 8].map(n => [n, n]), () => cfg.teamSize, v => cfg.teamSize = +v);
   seg('#seg-diff', null, () => cfg.diff, v => cfg.diff = v);
+  seg('#seg-mapsize', null, () => cfg.mapSize, v => { cfg.mapSize = v; showcase(cfg.mapId); });
   seg('#seg-target', null, () => cfg.target, v => { cfg.target = +v; if (!cfg.target && !cfg.time) cfg.time = 10; });
   seg('#seg-time', null, () => cfg.time, v => { cfg.time = +v; if (!cfg.target && !cfg.time) cfg.target = 50; });
   seg('#seg-ffasize', [4, 6, 8, 12, 16].map(n => [n, n]), () => cfg.ffaSize, v => cfg.ffaSize = +v);

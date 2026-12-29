@@ -1,3 +1,4 @@
+import { randomSeed } from '../sim/maps.js';
 // Host session: runs the authoritative Game in this browser, relays state to every connected player.
 import { Game } from '../sim/game.js';
 import { DROP_CODE } from '../sim/drop.js';
@@ -17,7 +18,7 @@ export class HostSession {
   constructor(app, online, cfg, lobby) {
     this.app = app; this.online = online; this.cfg = cfg;
     this.isHost = true; this.pausable = false;
-    const g = this.game = new Game({ mapId: cfg.mapId, teams: cfg.ffa ? Math.max(cfg.ffaSize || 8, lobby.size) : cfg.teams, ffa: !!cfg.ffa, killTarget: cfg.target ?? 50, timeLimit: (cfg.time ?? 10) * 60, botLevel: cfg.diff });
+    const g = this.game = new Game({ mapId: cfg.mapId, seed: cfg.seed || randomSeed(), mapSize: cfg.mapSize, teams: cfg.ffa ? Math.max(cfg.ffaSize || 8, lobby.size) : cfg.teams, ffa: !!cfg.ffa, killTarget: cfg.target ?? 50, timeLimit: (cfg.time ?? 10) * 60, botLevel: cfg.diff });
     let ffaTeam = 0;
     this.links = new Map();          // playerId -> link
     for (const m of lobby.values()) {
@@ -44,7 +45,7 @@ export class HostSession {
 
   startMsg(you) {
     const g = this.game;
-    return { t: 'start', you, mapId: g.mapId, teams: g.teamCount, target: g.killTarget, diff: g.botLevel, roster: this.roster(), ffa: g.ffa, timeLimit: g.timeLimit,
+    return { t: 'start', you, mapId: g.mapId, seed: g.seed, size: g.mapSize, teams: g.teamCount, target: g.killTarget, diff: g.botLevel, roster: this.roster(), ffa: g.ffa, timeLimit: g.timeLimit,
       scores: g.teamScores, pk: g.pickups.map(p => p.active ? 1 : 0), time: g.time, over: g.over, winner: g.winner };
   }
 

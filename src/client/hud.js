@@ -89,7 +89,8 @@ export class Hud {
 
   // Pre-render the top-down map once (height-shaded); teammates are drawn on top each update.
   setMap(map) {
-    const S = 340, c = document.createElement('canvas'); c.width = c.height = S;
+    // the whole map at ~3 px/m; the minimap shows a window of it around you (big maps)
+    const S = Math.min(2048, Math.ceil(map.size * 3)), c = document.createElement('canvas'); c.width = c.height = S;
     const x = c.getContext('2d');
     const k = S / map.size, h = map.size / 2;
     x.fillStyle = '#0d1016'; x.fillRect(0, 0, S, S);
@@ -105,10 +106,13 @@ export class Hud {
   drawMinimap(v, p, state) {
     if (!this.mapBg) return;
     const x = v.mm.getContext('2d'), S = v.mm.width, k = this.mapK, h = this.mapHalf;
+    const VIEW = Math.min(h * 2, 220);   // metres shown across the minimap, centred on you (clamped to the map)
+    const ox = Math.max(-h, Math.min(h - VIEW, p.x - VIEW / 2)), oz = Math.max(-h, Math.min(h - VIEW, p.z - VIEW / 2)), kv = S / VIEW;
+    const X = wx => (wx - ox) * kv, Z = wz => (wz - oz) * kv;
     x.clearRect(0, 0, S, S);
-    x.globalAlpha = 0.85; x.drawImage(this.mapBg, 0, 0); x.globalAlpha = 1;
+    x.globalAlpha = 0.85; x.drawImage(this.mapBg, (ox + h) * k, (oz + h) * k, VIEW * k, VIEW * k, 0, 0, S, S); x.globalAlpha = 1;
     const arrow = (px, pz, yaw, color, size, outline) => {
-      x.save(); x.translate((px + h) * k, (pz + h) * k); x.rotate(-yaw);
+      x.save(); x.translate(X(px), Z(pz)); x.rotate(-yaw);
       x.beginPath(); x.moveTo(0, -size); x.lineTo(size * 0.7, size * 0.75); x.lineTo(0, size * 0.35); x.lineTo(-size * 0.7, size * 0.75); x.closePath();
       x.fillStyle = color; x.fill(); x.lineWidth = 2; x.strokeStyle = outline; x.stroke(); x.restore();
     };
@@ -120,19 +124,19 @@ export class Hud {
     const rv = state.revealedFor ? state.revealedFor(p.team) : null;
     if (rv) for (const id of rv) {
       const q = state.players.get(id); if (!q || !q.alive) continue;
-      x.beginPath(); x.arc((q.x + h) * k, (q.z + h) * k, 6, 0, 7); x.fillStyle = TEAMS[q.team].css; x.fill(); x.lineWidth = 2; x.strokeStyle = '#000'; x.stroke();
+      x.beginPath(); x.arc(X(q.x), Z(q.z), 6, 0, 7); x.fillStyle = TEAMS[q.team].css; x.fill(); x.lineWidth = 2; x.strokeStyle = '#000'; x.stroke();
     }
     for (const e of state.ents || []) {
       if (e[6] !== p.team) continue;
-      if (e[0] === 'c') { x.fillStyle = '#fff'; x.fillRect((e[2] + h) * k - 4, (e[4] + h) * k - 4, 8, 8); }
-      if (e[0] === 'd') { x.beginPath(); x.arc((e[2] + h) * k, (e[4] + h) * k, 5, 0, 7); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke(); }
+      if (e[0] === 'c') { x.fillStyle = '#fff'; x.fillRect(X(e[2]) - 4, Z(e[4]) - 4, 8, 8); }
+      if (e[0] === 'd') { x.beginPath(); x.arc(X(e[2]), Z(e[4]), 5, 0, 7); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke(); }
     }
     const now = performance.now();
     for (const pg of this.pings) {
       if (pg.team !== p.team || now > pg.until) continue;
       const ph = ((now / 600) % 1);
-      x.beginPath(); x.arc((pg.x + h) * k, (pg.z + h) * k, 6 + ph * 18, 0, 7); x.strokeStyle = `rgba(255,220,80,${1 - ph})`; x.lineWidth = 3; x.stroke();
-      x.font = '20px system-ui'; x.textAlign = 'center'; x.fillText(pg.icon, (pg.x + h) * k, (pg.z + h) * k - 10);
+      x.beginPath(); x.arc(X(pg.x), Z(pg.z), 6 + ph * 18, 0, 7); x.strokeStyle = `rgba(255,220,80,${1 - ph})`; x.lineWidth = 3; x.stroke();
+      x.font = '20px system-ui'; x.textAlign = 'center'; x.fillText(pg.icon, X(pg.x), Z(pg.z) - 10);
     }
     this.pings = this.pings.filter(pg => now < pg.until);
     if (p.alive) arrow(p.x, p.z, p.yaw, '#ffffff', 12, '#000');

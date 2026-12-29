@@ -155,12 +155,22 @@ class BotBrain {
     if ((this.g.pathBudget ?? 1) <= 0) { this.repathT = 0; return; }   // out of path budget this tick: try again shortly
     this.g.pathBudget--;
     const s = nav.nearest(this.p.x, this.p.y, this.p.z);
+    // big maps: never search more than ~90 m at once; head for a waypoint that way and re-plan from there
+    const goal = { x, y, z };   // remembered as asked (not the waypoint), so the same request doesn't re-plan
+    const fx = x - this.p.x, fz = z - this.p.z, fd = Math.hypot(fx, fz);
+    if (fd > 90) {
+      for (let k = 0; k < 6; k++) {
+        const d = 90 - k * 10, wx = this.p.x + fx / fd * d + (k ? (Math.random() - 0.5) * 20 : 0), wz = this.p.z + fz / fd * d + (k ? (Math.random() - 0.5) * 20 : 0);
+        const n = nav.nearest(wx, 30, wz);
+        if (n >= 0 && nav.comp[n] === nav.mainComp) { x = nav.x[n]; y = nav.y[n]; z = nav.z[n]; break; }
+      }
+    }
     let t = nav.nearest(x, y + 0.5, z);
     if (t < 0 || nav.comp[t] !== nav.mainComp) t = nav.nearest(x, y + 50, z);
     if (s < 0 || t < 0) { this.path = null; return; }
     this.path = nav.path(s, t);
     this.pi = 0;
-    this.goal = { x, y, z };
+    this.goal = goal;
     this.goalKind = kind;
     this.repathT = 1.5;
   }

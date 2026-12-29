@@ -8,16 +8,16 @@ export const PSG = { hp: 500, dmg: 2, speed: 1.25 };
 import { World, rayAABB } from './world.js';
 import { movePlayer } from './movement.js';
 import { NavGraph } from './nav.js';
-import { MAP_BY_ID } from './maps.js';
+import { getMap } from './maps.js';
 import { botUpdate } from './bot.js';
 import { dropStep, makeHeli, DROP_NAME, HELI_ALT, heliPos } from './drop.js';
 import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode, STREAK_ITEMS } from './gadgets.js';
 import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS, vehicleFire, samplePath } from './vehicles.js';
 
 const navCache = new Map();
-export function getNav(mapId, world) {
-  if (!navCache.has(mapId)) navCache.set(mapId, new NavGraph(world));
-  return navCache.get(mapId);
+export function getNav(key, world) {
+  if (!navCache.has(key)) { if (navCache.size > 1) navCache.delete(navCache.keys().next().value); navCache.set(key, new NavGraph(world)); }
+  return navCache.get(key);
 }
 
 export function makePickups(map, world) {
@@ -37,8 +37,9 @@ export function spawnZonesFor(team, teamCount) {
 export class Game {
   // ffa: free-for-all (every player is their own team; `teams` = max players). timeLimit: seconds (0 = none).
   // killTarget 0 = no kill limit (needs a time limit).
-  constructor({ mapId = 'foundry', teams = 2, killTarget = DEFAULT_KILL_TARGET, botLevel = 'hard', timeLimit = 0, ffa = false } = {}) {
-    this.map = MAP_BY_ID[mapId];
+  constructor({ mapId = 'foundry', seed = 1, mapSize = 'large', teams = 2, killTarget = DEFAULT_KILL_TARGET, botLevel = 'hard', timeLimit = 0, ffa = false } = {}) {
+    this.map = getMap(mapId, seed, mapSize);
+    this.seed = seed; this.mapSize = this.map.size;
     this.mapId = mapId;
     this.world = new World(this.map);
     this.teamCount = teams;
@@ -78,7 +79,7 @@ export class Game {
   inWater(p) { for (const w of this.map.water || []) if (p.x > w.minX && p.x < w.maxX && p.z > w.minZ && p.z < w.maxZ && p.y < w.y - 0.2) return true; return false; }
   revealedFor(team) { return this.revealed[team]; }
 
-  ensureNav() { if (!this.nav) this.nav = getNav(this.mapId, this.world); return this.nav; }
+  ensureNav() { if (!this.nav) this.nav = getNav(this.map.key, this.world); return this.nav; }
 
   addPlayer({ id, name, team, isBot = false, ctrl, aimAssist = false }) {
     if (id == null) id = 'p' + (this.nextId++);

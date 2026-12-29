@@ -2,7 +2,7 @@
 // fire commands to the host, and renders everyone else interpolated from host snapshots.
 import { PSG } from '../sim/game.js';
 import { World, rayAABB } from '../sim/world.js';
-import { MAP_BY_ID } from '../sim/maps.js';
+import { getMap } from '../sim/maps.js';
 import { makePickups } from '../sim/game.js';
 import { movePlayer } from '../sim/movement.js';
 import { WEAPONS, defaultLoadout, loadoutFor, isPSG, makeWeaponState, forwardFrom, weaponTick } from '../sim/weapons.js';
@@ -20,7 +20,7 @@ export class ClientSession {
     this.app = app; this.online = online; this.link = link;
     this.isClient = true; this.pausable = false;
     this.myId = start.you;
-    this.map = MAP_BY_ID[start.mapId];
+    this.map = getMap(start.mapId, start.seed, start.size);
     this.world = new World(this.map);
     this.pickups = makePickups(this.map, this.world);
     start.pk.forEach((a, i) => { if (this.pickups[i]) this.pickups[i].active = !!a; });
