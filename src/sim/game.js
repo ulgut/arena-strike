@@ -3,7 +3,7 @@ import {
   TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
   MAX_HP, DEFAULT_KILL_TARGET, DROP_TOWARD_CENTER, SPRINT_SPEED, MEDKIT_MAX, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
 } from './constants.js';
-import { WEAPONS, PRIMARIES, makeWeaponState, defaultLoadout, loadoutFor, isPSG, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
+import { WEAPONS, PRIMARIES, ALL_GUNS, makeWeaponState, defaultLoadout, loadoutFor, isPSG, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
 export const PSG = { hp: 500, dmg: 2, speed: 1.25 };
 import { World, rayAABB } from './world.js';
 import { movePlayer } from './movement.js';
@@ -11,7 +11,7 @@ import { NavGraph } from './nav.js';
 import { getMap } from './maps.js';
 import { botUpdate } from './bot.js';
 import { dropStep, makeHeli, DROP_NAME, HELI_ALT, heliPos } from './drop.js';
-import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode, STREAK_ITEMS } from './gadgets.js';
+import { initGadgets, resetPlayerGadgets, useGadget, stepGadgets, streakReward, entities, shootables, explode, STREAK_ITEMS, GREN_MAX, GREN_REGEN } from './gadgets.js';
 import { initVehicles, startRide, stepVehicles, vehicleEnts, botInsertion, INSERTIONS, vehicleFire, samplePath } from './vehicles.js';
 
 const navCache = new Map();
@@ -169,6 +169,7 @@ export class Game {
           let aim = forwardFrom(p.yaw, p.pitch);
           if (p.aimAssist) aim = this.assistAim(p, aim);
           const res = weaponTick(p, now, inp, aim);
+          inp.slot = null;      // one-shot (latched until a tick consumes it)
           inp.reload = false;   // one-shot (latched by the client until a tick consumes it)
           if (res) this.fireShot(p, this.eye(p), res.pellets, res.weapon, 0);
           // gadget taps are latched until a tick consumes them
@@ -177,6 +178,7 @@ export class Game {
           if (inp.xray) { useGadget(this, p, 'xray'); inp.xray = false; }
           if (inp.med) { useGadget(this, p, 'med'); inp.med = false; }
           if (inp.use) { useGadget(this, p, inp.use); inp.use = null; }
+          if (inp.dropItem) { this.dropItem(p, inp.dropItem); inp.dropItem = null; }
           if (inp.cmd) { this.command(p, inp.cmd, forwardFrom(p.yaw, p.pitch)); inp.cmd = null; }
           if (inp.emote) { this.emote(p, inp.emote); inp.emote = null; }
         }
@@ -194,7 +196,11 @@ export class Game {
       this.timers = this.timers.filter(t => t.at > now);
       for (const t of due) t.fn();
     }
-    for (const pk of this.pickups) if (!pk.active && now >= pk.respawnAt) { pk.active = true; this.events.push({ type: 'pkup', i: pk.i, active: true }); }
+    for (const pk of this.pickups) {
+      if (!pk.active && now >= pk.respawnAt) { pk.active = true; this.events.push({ type: 'pkup', i: pk.i, active: true }); }
+      else if (pk.dropped && pk.active && !pk.left) { const q = this.players.get(pk.by); if (!q || !q.alive || Math.hypot(q.x - pk.x, q.z - pk.z) > 2.2) pk.left = true; }
+      if (pk.dropped && pk.active && now >= pk.expires) { pk.active = false; this.events.push({ type: 'pkup', i: pk.i, active: false }); }
+    }
     // position history for lag compensation
     for (const p of this.players.values()) {
       p.hist.push(now, p.x, p.y, p.z);
@@ -480,10 +486,59 @@ export class Game {
       ride: v ? { v: v.id, kind: v.kind, path: v.path.map(q => q.map(n => +n.toFixed(2))), t0: v.t0, dur: v.dur, seat: v.spec.seat, until: p.ride.until, mouth: v.mouth } : null });
   }
 
+  // Drop the item in hand on the ground: { k: 'w', w } a gun (never your last one) or { k: 'g', id } one gadget
+  // (grenade, medkit or a stored kill-streak gadget). Anyone can pick it up; it disappears after 60 s.
+  dropItem(p, it) {
+    if (!p.alive || p.ride || p.drop || !it) return false;
+    let item, mag;
+    if (it.k === 'w') {
+      if (!WEAPONS[it.w] || WEAPONS[it.w].hidden) return false;
+      const idx = p.weapons.findIndex(w => w.id === it.w);
+      if (p.ctrl !== 'remote' && (idx < 0 || p.weapons.length < 2)) return false;
+      if (idx >= 0) {
+        if (p.weapons.length < 2) return false;
+        mag = p.weapons[idx].mag;
+        p.weapons.splice(idx, 1);
+        if (p.cur >= p.weapons.length || p.cur === idx) p.cur = 0; else if (p.cur > idx) p.cur--;
+        p.swapUntil = this.time + 0.3;
+      }
+      item = it.w;
+    } else if (it.id === 'gren') { if (!(p.gren > 0)) return false; p.gren--; if (!p.grenRegen) p.grenRegen = this.time + GREN_REGEN; item = 'gren'; }
+    else if (it.id === 'med') { if (!(p.medkits > 0)) return false; p.medkits--; item = 'med'; }
+    else if (STREAK_ITEMS.includes(it.id)) { if (!(p.inv[it.id] > 0)) return false; p.inv[it.id]--; item = it.id; }
+    else return false;
+    // a little in front of you, on the ground (not inside a wall)
+    let x = p.x, z = p.z;
+    for (const da of [0, 0.8, -0.8, 1.6, -1.6, Math.PI]) {
+      const fx = -Math.sin(p.yaw + da), fz = -Math.cos(p.yaw + da);
+      if (!this.world.collide(p.x + fx * 1.6, p.y + 0.3, p.z + fz * 1.6, 0.3, 1)) { x = p.x + fx * 1.6; z = p.z + fz * 1.6; break; }
+    }
+    const pk = { kind: 'drop', item, mag, x: +x.toFixed(2), z: +z.toFixed(2), y: this.world.groundBelow(x, p.y + 1, z, 0.1), i: this.pickups.length, active: true, respawnAt: Infinity, dropped: true, expires: this.time + 60, armAt: this.time + 0.8, by: p.id };
+    this.pickups.push(pk);
+    this.events.push({ type: 'dropped', id: p.id, pk: { kind: pk.kind, item, mag, x: pk.x, y: pk.y, z: pk.z, i: pk.i } });
+    return true;
+  }
+
   checkPickups(p) {
     for (const pk of this.pickups) {
       if (!pk.active) continue;
       if (Math.abs(p.x - pk.x) > 1.3 || Math.abs(p.z - pk.z) > 1.3 || Math.abs(p.y - pk.y) > 1.6) continue;
+      if (pk.kind === 'drop') {
+        if (pk.by === p.id && !pk.left) continue;   // the dropper has to walk away first (see stepDrops)
+        const it = pk.item;
+        if (WEAPONS[it]) {
+          const has = p.weapons.findIndex(w => w.id === it);
+          if (has >= 0) { if (p.weapons[has].mag >= WEAPONS[it].mag) continue; p.weapons[has].mag = WEAPONS[it].mag; }
+          else if (p.weapons.length < (p.psg ? ALL_GUNS.length : 2)) { if (p.ctrl !== 'remote') p.weapons.push({ ...makeWeaponState(it), mag: pk.mag ?? WEAPONS[it].mag }); }
+          else continue;                                          // gun slots full: drop one first (Z)
+        } else if (it === 'gren') { if ((p.gren || 0) >= (p.grenMax || GREN_MAX)) continue; p.gren = (p.gren || 0) + 1; }
+        else if (it === 'med') { if ((p.medkits || 0) >= MEDKIT_MAX) continue; p.medkits = (p.medkits || 0) + 1; }
+        else if (STREAK_ITEMS.includes(it)) { if (p.isBot) continue; p.inv[it] = (p.inv[it] || 0) + 1; }
+        pk.active = false;
+        this.events.push({ type: 'pickup', id: p.id, i: pk.i, kind: 'drop', item: it, mag: pk.mag });
+        this.events.push({ type: 'pkup', i: pk.i, active: false });
+        continue;
+      }
       if (pk.kind === 'health') {
         if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 50);
         else if ((p.medkits || 0) < MEDKIT_MAX) p.medkits = (p.medkits || 0) + 1;
@@ -562,6 +617,7 @@ export class Game {
     const l = Math.hypot(m.d[0], m.d[1], m.d[2]) || 1;
     if (v) vehicleFire(this, v, p, [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
   }
+  remoteDrop(id, m) { const p = this.players.get(id); if (p && m && (m.k === 'w' || m.k === 'g')) this.dropItem(p, m.k === 'w' ? { k: 'w', w: String(m.w) } : { k: 'g', id: String(m.id) }); }
   remoteBail(id) { const p = this.players.get(id); if (p) p.input = { ...(p.input || {}), bail: true }; }
 
   remoteGadget(id, m) {

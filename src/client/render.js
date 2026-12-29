@@ -1,7 +1,8 @@
 // Three.js renderer: map building, avatars, first-person viewmodels, effects.
 import * as THREE from 'three';
 import { getTexture, radialSprite, textSprite } from './textures.js';
-import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute, makeJeep, makeTank, makeBoat, makeTankWreck, makeHeliWreck, makeDebris } from './models.js';
+import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute, makeJeep, makeTank, makeBoat, makeTankWreck, makeHeliWreck, makeDebris, makeHeldItem } from './models.js';
+import { ITEM_INFO } from './hotbar.js';
 import { EYE_H, CROUCH_EYE, TEAMS, EMOTES } from '../sim/constants.js';
 import { WEAPONS } from '../sim/weapons.js';
 import { sfx } from './audio.js';
@@ -318,6 +319,8 @@ export class Renderer {
     this.setViews(this.views.map(v => v.pid));
   }
 
+  addPickup(pk) { if (!this.scene || !this.pickupMeshes) return; const m = makePickup(pk); this.scene.add(m); this.pickupMeshes[pk.i] = m; }
+
   setPickups(pickups) {
     for (const m of this.pickupMeshes || []) this.scene.remove(m);
     this.pickupMeshes = pickups.map(pk => { const m = makePickup(pk); this.scene.add(m); return m; });
@@ -509,9 +512,10 @@ export class Renderer {
         const m = this.pickupMeshes[i]; if (!m) return;
         const u = m.userData;
         u.item.visible = pk.active;
+        if (pk.dropped) m.visible = pk.active;   // dropped items vanish completely once taken/expired
         u.item.rotation.y = time * 1.5;
         u.item.position.y = 0.9 + Math.sin(time * 2 + i) * 0.08;
-        u.ring.material.color.setHex(pk.active ? (pk.kind === 'health' ? 0x44ff88 : pk.kind === 'power' ? ({ damage: 0xff3b3b, speed: 0x3bd8ff, health: 0x3bff7a }[pk.p]) : 0xffc040) : 0x444444);
+        u.ring.material.color.setHex(pk.active ? (pk.kind === 'health' ? 0x44ff88 : pk.kind === 'power' ? ({ damage: 0xff3b3b, speed: 0x3bd8ff, health: 0x3bff7a }[pk.p]) : pk.kind === 'drop' ? 0xffffff : 0xffc040) : 0x444444);
       });
     }
 
@@ -640,12 +644,14 @@ export class Renderer {
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
 
     // viewmodel
-    if (v.gunId !== w) {
+    const heldItem = p.alive && p._hb && p._hb.held && !p.ride ? p._hb.held : null;   // a gadget selected on the hotbar
+    const vmKey = heldItem ? 'item:' + heldItem : w;
+    if (v.gunId !== vmKey) {
       if (v.gun) v.vmRoot.remove(v.gun);
-      v.gun = makeGun(w); v.gun.traverse(o => { o.castShadow = false; });
-      v.gun.scale.setScalar(0.42);
-      v.vmRoot.add(v.gun); v.gunId = w;
-      v.swapT = 0.3;
+      if (heldItem) { v.gun = makeHeldItem(heldItem, ITEM_INFO[heldItem].icon, p.team); v.gun.traverse(o => { o.castShadow = false; }); }
+      else { v.gun = makeGun(w); v.gun.traverse(o => { o.castShadow = false; }); v.gun.scale.setScalar(0.42); }
+      v.vmRoot.add(v.gun); v.gunId = vmKey;
+      v.swapT = 0.15;
     }
     // dual wield: mirrored second gun on the left
     if (p.dual && (!v.gun2 || v.gun2Id !== w)) {

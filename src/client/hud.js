@@ -3,7 +3,7 @@ import { TEAMS, STREAK_REWARDS, COMMANDS, EMOTES } from '../sim/constants.js';
 import { KILL_NAMES, GREN_MAX } from '../sim/gadgets.js';
 import { INSERTIONS } from '../sim/vehicles.js';
 import { WEAPONS } from '../sim/weapons.js';
-import { hotbarItems, itemStatus, ITEM_INFO, itemName, INV_COLS, INV_CELL } from './hotbar.js';
+import { hotbarItems, itemStatus, ITEM_INFO, itemName, arrange, invLayout, HOTBAR, INV_COLS, INV_CELL } from './hotbar.js';
 import { wid } from './render.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -294,7 +294,8 @@ export class Hud {
   }
 
   // radial wheel (commands / emotes) driven by the controller's wheel state
-  // Hotbar (bottom centre) + inventory grid (I). Slots are clickable/tappable (-> 'hotbar-pick').
+  // Hotbar (bottom centre, 10 slots: keys 1-9, 0) + inventory panel (I / backpack slot): storage rows on top, the
+  // hotbar row at the bottom. Slots are clickable/tappable (-> 'hotbar-pick': index, -1 = drop, -2 = inventory).
   drawHotbar(v, p, state) {
     if (!v.hbWired) {
       v.hbWired = true;
@@ -304,22 +305,31 @@ export class Hud {
     const hb = p._hb || {};
     const show = p.alive && p.weapons && !(p.ride && p.ride.phase === 'auto') && p.drop !== 'heli' && p.drop !== 'exit';
     if (!show) { set(v, 'hotbar', v.hotbar, ''); v.invgrid.classList.add('hidden'); return; }
-    const items = hotbarItems(p), now = state.time;
+    const items = arrange(hotbarItems(p), hb.order), now = state.time;
     const sel = hb.held ? items.findIndex(it => it.id === hb.held) : items.findIndex(it => it.k === 'w' && it.i === p.cur);
-    const slot = (it, i, big) => {
+    const slot = (idx, big, key) => {
+      const it = items[idx];
+      if (!it) return `<div class="hb-slot empty">${key != null ? `<span class="hb-key">${key}</span>` : ''}</div>`;
       const st = itemStatus(p, it, now), inf = ITEM_INFO[it.id];
-      return `<div class="hb-slot ${i === sel ? 'on' : ''} ${st.ready ? '' : 'cd'} ${it.k === 's' ? 'hb-sk' : ''} ${big && i === hb.hov ? 'hov' : ''}" data-slot="${i}">
-        <span class="hb-key">${i < 10 ? (i + 1) % 10 : ''}</span><span class="hb-ico">${inf.icon}</span><span class="hb-lbl">${inf.short}</span><span class="hb-n">${st.txt}</span>
-        ${big ? `<span class="hb-name">${itemName(it.id)}</span><span class="hb-desc">${inf.desc}${inf.key ? ` · <kbd>${inf.key}</kbd>` : ''}</span>` : ''}</div>`;
+      return `<div class="hb-slot item ${idx === sel ? 'on' : ''} ${st.ready ? '' : 'cd'} ${it.k === 's' ? 'hb-sk' : ''} ${big && idx === hb.hov ? 'hov' : ''}" data-slot="${idx}">
+        ${key != null ? `<span class="hb-key">${key}</span>` : ''}<span class="hb-ico">${inf.icon}</span><span class="hb-lbl">${inf.short}</span><span class="hb-n">${st.txt}</span></div>`;
     };
     const held = hb.held && ITEM_INFO[hb.held];
     const touch = document.body.classList.contains('touchmode');
     const hint = held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · ${touch ? '<b>FIRE</b>' : '<b>click</b>'} to ${held.verb} · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>` : '';
-    set(v, 'hotbar', v.hotbar, hint + `<div class="hb-row ${items.length > 10 ? 'many' : ''}">${items.map((it, i) => slot(it, i, false)).join('')}</div>`);
+    const stored = Math.max(0, items.length - HOTBAR);
+    let row = '';
+    for (let k = 0; k < HOTBAR; k++) row += slot(k, false, (k + 1) % 10);
+    row += `<div class="hb-slot hb-bag ${stored ? 'has' : ''}" data-slot="-2" title="Inventory (I)"><span class="hb-key">I</span><span class="hb-ico">🎒</span><span class="hb-lbl">${stored ? '+' + stored : 'BAG'}</span></div>`;
+    row += '<div class="hb-slot hb-drop" data-slot="-1" title="Drop the item in hand (Z)"><span class="hb-key">Z</span><span class="hb-ico">🗑</span><span class="hb-lbl">DROP</span></div>';
+    set(v, 'hotbar', v.hotbar, hint + `<div class="hb-row">${row}</div>`);
     v.invgrid.classList.toggle('hidden', !hb.inv);
     if (hb.inv) {
-      set(v, 'invgrid', v.invgrid, `<div class="inv-title">INVENTORY <small>move the mouse to an item, click to take it · <kbd>I</kbd> close</small></div>
-        <div class="inv-cells" style="grid-template-columns: repeat(${INV_COLS}, ${INV_CELL - 8}px)">${items.map((it, i) => slot(it, i, true)).join('')}</div>`);
+      const L = invLayout(items.length), hovIt = items[hb.hov];
+      const cells = L.cells.map((idx, c) => (c === L.cells.length - HOTBAR ? '<div class="inv-sep"></div>' : '') + slot(idx, true, c >= L.cells.length - HOTBAR ? (c - (L.cells.length - HOTBAR) + 1) % 10 : null)).join('');
+      const info = hovIt ? `<b>${ITEM_INFO[hovIt.id].icon} ${itemName(hovIt.id)}</b> · ${ITEM_INFO[hovIt.id].desc}${hb.hov >= HOTBAR ? ' · <i>click: swap into your selected hotbar slot</i>' : ' · <i>click: hold it</i>'}` : '<span class="fine">hover an item</span>';
+      set(v, 'invgrid', v.invgrid, `<div class="inv-title">INVENTORY <small>move the mouse, click to take · <kbd>Z</kbd> drop · <kbd>I</kbd> close</small></div>
+        <div class="inv-cells" style="grid-template-columns: repeat(${INV_COLS}, ${INV_CELL - 6}px)">${cells}</div><div class="inv-info">${info}</div>`);
     }
   }
 

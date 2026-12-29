@@ -1,4 +1,5 @@
 // App entry: menus, sessions (solo / online), main loop, event → effects/HUD/audio.
+import { itemName } from './client/hotbar.js';
 import { Renderer } from './client/render.js';
 import { Input, P1Controller, HELP, latch, insertionPref } from './client/input.js';
 import { INSERTIONS } from './sim/vehicles.js';
@@ -295,7 +296,9 @@ function handleEvents(evs, st, sess) {
       case 'used':
         if (sess.isLocal(ev.id) && ev.kind !== 'airstrike' && ev.kind !== 'nuke') { hud.message(ev.id, `<span style="color:#ffd27a">${ev.kind === 'uav' ? '🛰 RECON DRONE ONLINE' : '🤖 ATTACK DRONE DEPLOYED'}</span>`, 2.5); sfx('power'); }
         break;
+      case 'dropped': renderer.addPickup(st.pickups[ev.pk.i] || ev.pk); if (sess.isLocal(ev.id)) sfx('click'); break;
       case 'pickup':
+        if (sess.isLocal(ev.id) && ev.kind === 'drop') { sfx('pickup'); hud.message(ev.id, `<small>PICKED UP ${itemName(ev.item).toUpperCase()}</small>`, 1.2); break; }
         if (sess.isLocal(ev.id)) { sfx(ev.kind === 'power' ? 'power' : 'pickup'); hud.message(ev.id, ev.kind === 'health' ? '<small>+HEALTH / +MEDKIT</small>' : ev.kind === 'power' ? `<span style="color:${{ damage: '#ff5a5a', speed: '#5ad8ff', health: '#5aff8a' }[ev.p]}">${{ damage: 'DAMAGE x1.5', speed: 'SPEED BOOST', health: 'HEALTH SURGE' }[ev.p]}</span>` : `<small>PICKED UP ${ev.w.toUpperCase()}</small>`, 1.6); }
         break;
       case 'boom': {

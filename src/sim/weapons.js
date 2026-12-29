@@ -71,7 +71,7 @@ export function weaponTick(p, now, input, aimDir) {
   const pick = input.slot != null && input.slot !== p.cur && p.weapons[input.slot] ? input.slot : -1;
   if (pick >= 0 || (input.swap && !p.swapHeld && p.weapons.length > 1)) {
     p.cur = pick >= 0 ? pick : (p.cur + 1) % p.weapons.length;
-    p.swapUntil = now + 0.35;
+    p.swapUntil = now + 0.15;
     p.weapons[p.cur].reloadUntil = 0;
     w.reloadUntil = 0;
   }

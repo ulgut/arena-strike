@@ -10,6 +10,14 @@ async function onStreet(page) {
     const x = g.map.roads.cols[1], z = g.map.roads.cols[0] + 10;
     Object.assign(p, { drop: null, ride: null, x, z, y: g.world.groundBelow(x, 200, z), protectUntil: g.time + 60 });
   });
+  // headless Chrome grants/drops pointer lock at random (which pauses the game): pin it on for input tests
+  await page.evaluate(() => {
+    const c = window.__fps.renderer.canvas;
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => c });
+    document.dispatchEvent(new Event('pointerlockchange'));
+  });
+  const resume = page.locator('#ctp-resume');
+  if (await resume.isVisible()) await resume.click();
   await page.waitForTimeout(400);
 }
 const me = page => page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); return { gun: p.weapons[p.cur].id, guns: p.weapons.map(w => w.id), held: p._hb && p._hb.held, gren: p.gren, hp: p.hp, maxHp: p.maxHp, inv: { ...p.inv }, power: { ...p.power }, t: s.game.time }; });
@@ -32,14 +40,15 @@ test('procedural maps: same seed = same map, big map streams (far chunks hidden)
   expect(r.visible).toBeLessThan(r.chunks * 0.8);
 });
 
-test('hotbar + inventory: 1-9 and wheel pick guns, a gadget in hand is used by clicking, I opens the inventory', async ({ page }) => {
+test('hotbar + inventory: 1-9/0 and wheel pick items (shown in hand), a gadget in hand is used by clicking, I opens the inventory', async ({ page }) => {
   await boot(page);
   await startSolo(page);
   await onStreet(page);
-  await expect(page.locator('.hotbar .hb-slot')).toHaveCount(6);            // rifle, pistol, grenade, camera, x-ray, medkit
+  await expect(page.locator('.hotbar .hb-slot.item')).toHaveCount(6);            // rifle, pistol, grenade, camera, x-ray, medkit
   await page.keyboard.press('Digit2'); await expect.poll(async () => (await me(page)).gun).toBe('pistol');
-  await page.mouse.move(640, 360); await page.mouse.wheel(0, -100); await expect.poll(async () => (await me(page)).gun).toBe('rifle');
+  await page.waitForTimeout(250); await page.mouse.move(640, 360); await page.mouse.wheel(0, -100); await expect.poll(async () => (await me(page)).gun).toBe('rifle');
   await page.keyboard.press('Digit3'); await expect.poll(async () => (await me(page)).held).toBe('gren');
+  await expect.poll(() => page.evaluate(() => window.__fps.renderer.views[0].gunId)).toBe('item:gren');   // grenade in your hand
   await expect(page.locator('.hb-hint')).toContainText('Frag Grenade');
   const g0 = (await me(page)).gren;
   await page.mouse.down(); await page.mouse.up();
@@ -47,17 +56,17 @@ test('hotbar + inventory: 1-9 and wheel pick guns, a gadget in hand is used by c
   expect((await me(page)).held).toBeNull();
   await page.keyboard.press('KeyI');
   await expect(page.locator('.invgrid')).toBeVisible();
-  await expect(page.locator('.invgrid .hb-slot')).toHaveCount(6);
+  await expect(page.locator('.invgrid .hb-slot.item')).toHaveCount(6);
   await page.keyboard.press('KeyI');
   await expect(page.locator('.invgrid')).toBeHidden();
   // kill-streak gadgets are stored (not fired) and used from the hotbar
   await page.evaluate(() => { const s = window.__fps.session, g = s.game, p = g.players.get(s.localIds[0]); g.grantPower(p, { kind: 'airstrike', label: 'FIGHTER JET AIRSTRIKE INBOUND', streak: 8 }); });
-  await expect(page.locator('.hotbar .hb-slot')).toHaveCount(7);
+  await expect(page.locator('.hotbar .hb-slot.item')).toHaveCount(7);
   expect(await page.evaluate(() => window.__fps.session.game.strikes.length)).toBe(0);
   await page.keyboard.press('Digit7'); await expect.poll(async () => (await me(page)).held).toBe('airstrike');
   await page.mouse.down(); await page.mouse.up();
   await expect.poll(() => page.evaluate(() => window.__fps.session.game.strikes.length)).toBe(1);
-  await expect(page.locator('.hotbar .hb-slot')).toHaveCount(6);
+  await expect(page.locator('.hotbar .hb-slot.item')).toHaveCount(6);
 });
 
 test('PSG cheat name: every gun, 500 HP, permanent power-ups, 9 grenades, every streak gadget', async ({ page }) => {
@@ -71,7 +80,8 @@ test('PSG cheat name: every gun, 500 HP, permanent power-ups, 9 grenades, every 
   expect(p.inv).toEqual({ uav: 1, drone: 1, airstrike: 1, nuke: 1 });
   for (const k of ['speed', 'damage', 'rapid']) expect(p.power[k]).toBeGreaterThan(p.t + 1e5);
   await expect(page.locator('.powers')).toContainText('PSG MODE');
-  await expect(page.locator('.hotbar .hb-slot')).toHaveCount(13);
+  await expect(page.locator('.hotbar .hb-slot.item')).toHaveCount(10);                // 1-9, 0
+  await expect(page.locator('.hotbar .hb-bag')).toContainText('+3');                    // the rest is in the inventory
 });
 
 test('free-for-all with a time limit: own colours, ranked scoreboard, clock, ends on time', async ({ page }) => {
@@ -117,4 +127,29 @@ test('audio keeps playing through a long firefight (no cut-out)', async ({ page 
   });
   for (const r of rows) { expect(r.voices).toBeLessThanOrEqual(48); expect(r.peak).toBeGreaterThan(0.01); expect(r.peak).toBeLessThan(0.9); }
   expect(rows.at(-1).state === 'running' || rows.at(-1).state === 'suspended').toBe(true);
+});
+
+test('dropping items: Z drops the gun / gadget in hand, it lies on the ground, walking away and back picks it up', async ({ page }) => {
+  await boot(page);
+  await startSolo(page);
+  await onStreet(page);
+  await page.keyboard.press('Digit1');
+  await page.keyboard.press('KeyZ');
+  await expect.poll(async () => (await me(page)).guns).toEqual(['pistol']);
+  const drop = await page.evaluate(() => { const g = window.__fps.session.game, d = g.pickups.find(p => p.dropped); return d && { item: d.item, active: d.active, mesh: !!window.__fps.renderer.pickupMeshes[d.i] }; });
+  expect(drop).toEqual({ item: 'rifle', active: true, mesh: true });
+  await expect(page.locator('.hotbar .hb-slot.item')).toHaveCount(5);
+  await page.keyboard.press('KeyZ');                                         // the last gun can't be dropped
+  await page.waitForTimeout(200);
+  expect((await me(page)).guns).toEqual(['pistol']);
+  await page.keyboard.press('Digit2');                                       // grenade in hand -> Z drops one
+  const g0 = (await me(page)).gren;
+  await page.keyboard.press('KeyZ');
+  await expect.poll(async () => (await me(page)).gren).toBe(g0 - 1);
+  // walk away, then come back onto the rifle
+  await page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); p.x += 6; });
+  await page.waitForTimeout(200);
+  await page.evaluate(() => { const s = window.__fps.session, g = s.game, p = g.players.get(s.localIds[0]), d = g.pickups.find(q => q.dropped && q.item === 'rifle'); p.x = d.x; p.z = d.z; });
+  await expect.poll(async () => (await me(page)).guns).toEqual(['pistol', 'rifle']);
+  await expect(page.locator('.hotbar .hb-drop')).toBeVisible();
 });

@@ -1,4 +1,5 @@
 // Low-poly procedural models: soldiers, guns, pickups.
+import { WEAPONS } from '../sim/weapons.js';
 import * as THREE from 'three';
 import { TEAMS } from '../sim/constants.js';
 
@@ -178,7 +179,7 @@ export function setSoldierGun(s, id) {
 export function makePickup(pk) {
   const g = new THREE.Group();
   const POWER = { damage: 0xff3b3b, speed: 0x3bd8ff, health: 0x3bff7a };
-  const ringColor = pk.kind === 'health' ? 0x44ff88 : pk.kind === 'power' ? POWER[pk.p] : 0xffc040;
+  const ringColor = pk.kind === 'health' ? 0x44ff88 : pk.kind === 'power' ? POWER[pk.p] : pk.kind === 'drop' ? 0xffffff : 0xffc040;
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, 0.12, 20), mat(0x30343a, { metalness: 0.6 }));
   base.position.y = 0.06; base.receiveShadow = true; g.add(base);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 6, 28).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: ringColor }));
@@ -193,14 +194,72 @@ export function makePickup(pk) {
     const red = mat(0xe02424, { emissive: 0x600000 });
     item.add(mesh(box(0.52, 0.14, 0.36), red)); item.add(mesh(box(0.52, 0.36, 0.14), red));
     item.add(mesh(box(0.14, 0.52, 0.36), red).rotateZ(Math.PI / 2));
+  } else if (pk.kind === 'drop' && !WEAPONS[pk.item]) {
+    // dropped gadget: grenade / medkit / a glowing crate for kill-streak gadgets
+    if (pk.item === 'gren') { const gr = makeGrenade(); gr.scale.setScalar(2.2); item.add(gr); }
+    else if (pk.item === 'med') { item.add(mesh(box(0.45, 0.32, 0.32), mat(0xf4f4f4))); const red = mat(0xe02424, { emissive: 0x600000 }); item.add(mesh(box(0.47, 0.1, 0.12), red)); item.add(mesh(box(0.12, 0.1, 0.34), red)); }
+    else {
+      const c = { uav: 0x3bd8ff, drone: 0x9b59d6, airstrike: 0xffd27a, nuke: 0x7cff4a }[pk.item] || 0xffffff;
+      item.add(mesh(box(0.55, 0.4, 0.4), mat(0x3a3f48, { metalness: 0.5 })));
+      item.add(mesh(box(0.57, 0.08, 0.42), new THREE.MeshBasicMaterial({ color: c, toneMapped: false })));
+    }
   } else {
-    const gun = makeGun(pk.w); gun.scale.setScalar(1.6); gun.rotation.y = Math.PI / 2; item.add(gun);
+    const gun = makeGun(pk.kind === 'drop' ? pk.item : pk.w); gun.scale.setScalar(1.6); gun.rotation.y = Math.PI / 2; item.add(gun);
   }
   const glow = new THREE.PointLight(ringColor, 0, 0); void glow;
   mergeChildren(item.children[0] && item.children[0].isGroup ? item.children[0] : item);
   mergeChildren(item);
   g.position.set(pk.x, pk.y, pk.z);
   g.userData = { item, ring };
+  return g;
+}
+
+// ---------------------------------------------------------------- held items (first-person, right hand)
+// Whatever is selected on the hotbar is what you hold: gadgets get a small model in the gloved hand; devices
+// (UAV tablet, x-ray, airstrike radio, nuke case) show the item's icon on their screen. Viewmodel scale (~1:1 metres).
+const iconTexCache = new Map();
+function iconTexture(icon, bg) {
+  const key = icon + bg;
+  if (iconTexCache.has(key)) return iconTexCache.get(key);
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = bg; x.fillRect(0, 0, 128, 128);
+  x.strokeStyle = '#ffffff55'; x.lineWidth = 6; x.strokeRect(6, 6, 116, 116);
+  x.font = '84px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(icon, 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  iconTexCache.set(key, t);
+  return t;
+}
+export function makeHeldItem(id, icon, team = 0) {
+  const g = new THREE.Group();
+  const glove = mat(0x2a2c24, { roughness: 0.9 });
+  g.add(mesh(box(0.07, 0.06, 0.1), glove, 0, -0.05, 0.03));                       // the hand holding it
+  let item;
+  if (id === 'gren') { item = makeGrenade(); item.scale.setScalar(0.55); item.position.set(0, 0.02, -0.02); }
+  else if (id === 'cam') { item = makeCamera(team); item.userData.head.children.at(-1).visible = false; item.scale.setScalar(0.4); item.position.set(0, 0.03, -0.04); }
+  else if (id === 'drone') { item = makeDrone(team); item.scale.setScalar(0.32); item.position.set(0, 0.04, -0.06); }
+  else if (id === 'med') {
+    item = new THREE.Group();
+    item.add(mesh(box(0.16, 0.1, 0.11), mat(0xf4f4f4)));
+    const red = mat(0xe02424, { emissive: 0x600000 });
+    item.add(mesh(box(0.05, 0.102, 0.112), red)); item.add(mesh(box(0.162, 0.102, 0.035), red));
+    item.position.set(0, 0.02, -0.03);
+  } else {   // handheld device with the item's icon on its screen
+    item = new THREE.Group();
+    const caseMat = id === 'nuke' ? mat(0x1b1d22, { metalness: 0.5 }) : mat(0x30353d, { metalness: 0.4 });
+    item.add(mesh(box(0.16, 0.12, 0.025), caseMat));
+    const bg = { uav: '#0d3348', xray: '#123a2a', airstrike: '#3d2c08', nuke: '#2a3d10' }[id] || '#222';
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.095), new THREE.MeshBasicMaterial({ map: iconTexture(icon, bg), toneMapped: false }));
+    screen.position.z = 0.0135; item.add(screen);
+    if (id === 'nuke') item.add(mesh(box(0.06, 0.02, 0.015), caseMat, 0, 0.07, 0));          // case handle
+    else item.add(mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.07, 6), mat(0x111111), 0.065, 0.09, 0)); // antenna
+    item.rotation.set(0.75, -0.2, 0); item.position.set(-0.02, 0.05, -0.03);
+  }
+  g.add(item);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -0.1); g.add(muzzle);
+  g.scale.setScalar(0.6); g.position.set(0.02, -0.01, -0.06);   // held low-right, a bit further out than a gun grip
+  g.userData = { muzzle, held: true };
   return g;
 }
 

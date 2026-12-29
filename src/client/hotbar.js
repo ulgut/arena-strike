@@ -1,6 +1,7 @@
-// Minecraft-style hotbar / inventory: every gun you carry, your gadgets and any stored kill-streak gadgets.
-// Keys 1-9/0 or the mouse wheel pick a slot; with a gadget selected, click uses it (then you're back on your gun).
-// I opens the full inventory grid (move the mouse over an item, click to take it).
+// Minecraft-style hotbar + inventory. Every gun you carry, your gadgets and stored kill-streak gadgets are items.
+// The first 10 (in your own order) sit on the hotbar (keys 1-9, 0 / mouse wheel); the rest are in the inventory
+// (I, or the backpack slot): taking one from there swaps it into your selected hotbar slot. Whatever is selected
+// is what you hold: guns shoot, gadgets are used with a click (then you're back on your gun).
 import { WEAPONS } from '../sim/weapons.js';
 import { STREAK_ITEMS, GREN_MAX } from '../sim/gadgets.js';
 import { MEDKIT_MAX } from '../sim/constants.js';
@@ -43,4 +44,21 @@ export function itemStatus(p, it, now) {
   return { txt: '', ready: true };
 }
 
-export const INV_COLS = 5, INV_CELL = 110;
+export const HOTBAR = 10, INV_COLS = 10, INV_CELL = 78;
+export const keyOf = it => it.k === 'w' ? 'w:' + it.id : it.id;
+
+// items in the player's chosen order (new items go to the end: hotbar if there's room, else the inventory)
+export function arrange(items, order) {
+  const m = new Map(items.map(it => [keyOf(it), it])), out = [];
+  for (const k of order || []) if (m.has(k)) { out.push(m.get(k)); m.delete(k); }
+  return out.concat([...m.values()]);
+}
+
+// inventory grid: storage rows on top, your hotbar row at the bottom. cells[k] = index into the arranged list (-1 empty)
+export function invLayout(n) {
+  const storage = Math.max(0, n - HOTBAR), rows = Math.max(2, Math.ceil(storage / INV_COLS));
+  const cells = [];
+  for (let k = 0; k < rows * INV_COLS; k++) cells.push(k < storage ? HOTBAR + k : -1);
+  for (let k = 0; k < HOTBAR; k++) cells.push(k < n ? k : -1);
+  return { cells, rows: rows + 1 };
+}

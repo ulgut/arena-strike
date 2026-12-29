@@ -148,6 +148,7 @@ export class ClientSession {
           break;
         }
         case 'pickup':
+          if (e.id === this.myId && e.kind === 'drop' && WEAPONS[e.item] && !me.weapons.some(w => w.id === e.item)) me.weapons.push({ ...makeWeaponState(e.item), mag: e.mag ?? WEAPONS[e.item].mag });
           if (e.id === this.myId && e.kind === 'weapon') {
             const has = me.weapons.findIndex(w => w.id === e.w);
             if (has >= 0) me.weapons[has].mag = WEAPONS[e.w].mag;
@@ -157,6 +158,13 @@ export class ClientSession {
         case 'drive': if (e.id === this.myId && me.ride) { me.ride.phase = 'drive'; me.ride.until = e.until; me.vehicle = { kind: e.kind, x: e.x, y: e.y, z: e.z, yaw: e.yaw, speed: 0 }; } break;
         case 'dismount': if (e.id === this.myId) { me.ride = null; me.vehicle = null; Object.assign(me, { x: e.x, y: e.y, z: e.z, vy: 2, onGround: false }); } break;
         case 'pkup': if (this.pickups[e.i]) this.pickups[e.i].active = e.active; break;
+        case 'dropped':
+          this.pickups[e.pk.i] = { ...e.pk, active: true, dropped: true };
+          if (e.id === this.myId && WEAPONS[e.pk.item]) {   // our own gun drop (the host already removed it on its side)
+            const idx = me.weapons.findIndex(w => w.id === e.pk.item);
+            if (idx >= 0 && me.weapons.length > 1) { me.weapons.splice(idx, 1); me.cur = Math.min(me.cur, me.weapons.length - 1); if (me.cur === idx) me.cur = 0; }
+          }
+          break;
         case 'nukeboom': this.nuke = { team: e.team, at: this.time, done: true }; break;
         case 'over': this.over = true; this.winner = e.winner; if (e.scores) this.teamScores = e.scores; break;
       }
@@ -191,7 +199,9 @@ export class ClientSession {
   frame(dt) {
     const me = this.me;
     const t = this.time;
-    const inp = latch(this.lastInp, this.ctrl.poll(me, dt));
+    // the client handles input every frame, so one-shots (grenade, comms, hotbar...) must not be latched across
+    // frames here: they'd repeat forever
+    const inp = this.ctrl.poll(me, dt);
     this.lastInp = inp;
     if (inp.ins) this.setInsertion(inp.ins);
     if (me.alive && !this.over && !this.inputLocked) {
@@ -230,6 +240,7 @@ export class ClientSession {
       if (inp.xray) this.link.send({ t: 'g', k: 'xray', d });
       if (inp.med) this.link.send({ t: 'g', k: 'med', d });
       if (inp.use) this.link.send({ t: 'g', k: inp.use, d });
+      if (inp.dropItem) this.link.send({ t: 'drop', ...inp.dropItem });
     } else { me.vx = me.vz = 0; me.zoom = false; }
     if (inp.cmd) this.link.send({ t: 'cmd', c: inp.cmd, d: forwardFrom(me.yaw, me.pitch) });
     if (inp.emote) this.link.send({ t: 'emote', e: inp.emote });

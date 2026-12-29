@@ -77,6 +77,7 @@ export class HostSession {
       case 'st': g.applyRemoteState(id, m); { const p = g.players.get(id); if (p && m.rt) p.rtt = Math.min(0.5, m.rt); } break;
       case 'f': g.remoteFire(id, m); break;
       case 'g': g.remoteGadget(id, m); break;
+      case 'drop': g.remoteDrop(id, m); break;
       case 'cmd': g.command(g.players.get(id), String(m.c), Array.isArray(m.d) ? m.d : null); break;
       case 'emote': g.emote(g.players.get(id), String(m.e)); break;
       case 'ins': g.setInsertion(id, String(m.k)); break;
