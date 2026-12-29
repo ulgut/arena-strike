@@ -615,7 +615,8 @@ export class Game {
     if (!p || !p.ride || p.ride.phase !== 'drive' || !Array.isArray(m.d)) return;
     const v = this.vehicles.find(x => x.id === p.ride.id);
     const l = Math.hypot(m.d[0], m.d[1], m.d[2]) || 1;
-    if (v) vehicleFire(this, v, p, [m.d[0] / l, m.d[1] / l, m.d[2] / l]);
+    const a = Array.isArray(m.a) && m.a.length === 3 && m.a.every(Number.isFinite) ? m.a : null;
+    if (v) vehicleFire(this, v, p, [m.d[0] / l, m.d[1] / l, m.d[2] / l], a);
   }
   remoteDrop(id, m) { const p = this.players.get(id); if (p && m && (m.k === 'w' || m.k === 'g')) this.dropItem(p, m.k === 'w' ? { k: 'w', w: String(m.w) } : { k: 'g', id: String(m.id) }); }
   remoteBail(id) { const p = this.players.get(id); if (p) p.input = { ...(p.input || {}), bail: true }; }

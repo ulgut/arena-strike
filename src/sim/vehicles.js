@@ -23,7 +23,10 @@ export const SPEC = {
 };
 
 WEAPONS.vmg = { id: 'vmg', name: 'Mounted MG', dmg: 8, head: 1.5, rate: 0.1, auto: true, mag: 999, reload: 0, spread: 0.03, pellets: 1, near: 25, far: 60, minF: 0.6, recoil: 0.004, range: 80, hidden: true };
-WEAPONS.cannon = { id: 'cannon', name: 'Tank Cannon', dmg: 0, head: 1, rate: 1.6, auto: false, mag: 999, reload: 0, spread: 0.006, pellets: 1, near: 100, far: 200, minF: 1, recoil: 0.05, range: 140, hidden: true };
+WEAPONS.cannon = { id: 'cannon', name: 'Tank Cannon', dmg: 0, head: 1, rate: 1.6, auto: false, mag: 999, reload: 0, spread: 0.006, pellets: 1, near: 100, far: 200, minF: 1, recoil: 0.05, range: 450, hidden: true };
+// Tank shells are real projectiles: fast, a gentle arc (aimed shots compensate, so they land on the crosshair),
+// up to 450 m; a direct hit kills, the blast hurts everyone close by.
+export const SHELL = { speed: 180, gravity: 6, range: 450, direct: 260, radius: 6, splash: 170 };
 
 export function initVehicles(g) { g.vehicles = []; }
 
@@ -202,15 +205,14 @@ export function vehicleFire(g, v, rider, dir, aimPoint) {
     if (l > 2) dir = [ax / l, ay / l, az / l];
   }
   if (v.kind === 'tank') {
-    const hit = g.world.raycast(ox, oy, oz, dir[0], dir[1], dir[2], w.range);
-    let end = hit.t;
-    for (const q of g.players.values()) {   // direct hits on players stop the shell
-      if (!q.alive || q.team === v.team) continue;
-      const tx = q.x - ox, ty = q.y + 1 - oy, tz = q.z - oz, along = tx * dir[0] + ty * dir[1] + tz * dir[2];
-      if (along > 0 && along < end && Math.hypot(tx - dir[0] * along, ty - dir[1] * along, tz - dir[2] * along) < 0.8) end = along;
+    const S = SHELL, mx = ox + dir[0] * 3, my = oy + dir[1] * 3, mz = oz + dir[2] * 3;
+    let vy = dir[1] * S.speed;
+    if (aimPoint) {   // lob a touch higher so the arc comes down exactly on the aim point
+      const T = Math.hypot(aimPoint[0] - mx, aimPoint[1] - my, aimPoint[2] - mz) / S.speed;
+      vy += 0.5 * S.gravity * T;
     }
-    g.events.push({ type: 'shot', s: rider.id, w: 'cannon', o: [ox, oy, oz], e: [[ox + dir[0] * end, oy + dir[1] * end, oz + dir[2] * end, 1]], src: 'vehicle' });
-    g.explodeAt(ox + dir[0] * end, oy + dir[1] * end, oz + dir[2] * end, 4.5, 100, rider.id, 'cannon');
+    (g.shells || (g.shells = [])).push({ id: 'S' + (g.entSeq = (g.entSeq || 1) + 1), owner: rider.id, team: v.team, x: mx, y: my, z: mz, vx: dir[0] * S.speed, vy, vz: dir[2] * S.speed, flown: 0 });
+    g.events.push({ type: 'shot', s: rider.id, w: 'cannon', o: [ox, oy, oz], e: [[mx + dir[0] * 4, my + dir[1] * 4, mz + dir[2] * 4, 0]], src: 'vehicle' });
   } else {
     const sp = w.spread, d = [dir[0] + (Math.random() - 0.5) * sp, dir[1] + (Math.random() - 0.5) * sp, dir[2] + (Math.random() - 0.5) * sp];
     const l = Math.hypot(...d);
@@ -218,8 +220,44 @@ export function vehicleFire(g, v, rider, dir, aimPoint) {
   }
 }
 
+function stepShells(g, dt) {
+  if (!g.shells || !g.shells.length) return;
+  const S = SHELL;
+  for (const s of g.shells) {
+    const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt, nz = s.z + s.vz * dt;
+    s.vy -= S.gravity * dt;
+    const dx = nx - s.x, dy = ny - s.y, dz = nz - s.z, len = Math.hypot(dx, dy, dz) || 1e-6;
+    const d = [dx / len, dy / len, dz / len];
+    let end = len, victim = null;
+    const hit = g.world.raycast(s.x, s.y, s.z, d[0], d[1], d[2], len);
+    if (hit.hit) end = hit.t;
+    for (const q of g.players.values()) {   // direct hit: the shell stops in the body
+      if (!q.alive || q.team === s.team || q.ride) continue;
+      const tx = q.x - s.x, ty = q.y + 1 - s.y, tz = q.z - s.z, along = tx * d[0] + ty * d[1] + tz * d[2];
+      if (along > -0.5 && along < end && Math.hypot(tx - d[0] * along, ty - d[1] * along, tz - d[2] * along) < 1.0) { end = Math.max(0, along); victim = q; }
+    }
+    for (const v of g.vehicles) {           // enemy vehicles stop it too
+      if (v.team === s.team || v.x == null) continue;
+      const tx = v.x - s.x, ty = v.y + 1.2 - s.y, tz = v.z - s.z, along = tx * d[0] + ty * d[1] + tz * d[2];
+      if (along > -0.5 && along < end && Math.hypot(tx - d[0] * along, ty - d[1] * along, tz - d[2] * along) < 2.2) { end = Math.max(0, along); victim = null; }
+    }
+    s.flown += end;
+    const ex = s.x + d[0] * end, ey = s.y + d[1] * end, ez = s.z + d[2] * end;
+    const boom = end < len - 1e-6 || hit.hit;
+    s.x = ex; s.y = ey; s.z = ez;
+    if (boom) {
+      s.dead = true;
+      const owner = g.players.has(s.owner) ? g.players.get(s.owner) : null;
+      if (victim) g.damage(victim, owner, S.direct, 'cannon', false);
+      g.explodeAt(ex, ey + 0.2, ez, S.radius, S.splash, owner ? owner.id : null, 'cannon');
+    } else if (s.flown > S.range || Math.abs(s.x) > g.world.half + 60 || Math.abs(s.z) > g.world.half + 60 || s.y < g.world.floorY - 1) s.dead = true;
+  }
+  g.shells = g.shells.filter(s => !s.dead);
+}
+
 export function stepVehicles(g, dt) {
   const now = g.time;
+  stepShells(g, dt);
   for (const v of g.vehicles) {
     v.lastX = v.x; v.lastZ = v.z;
     const rider = g.players.get(v.rider);
@@ -268,7 +306,8 @@ export function stepVehicles(g, dt) {
 export function vehicleEnts(g) {
   const r = x => Math.round(x * 100) / 100;
   const kinds = { jeep: 'J', tank: 'T', boat: 'B' };
-  return g.vehicles.filter(v => v.x != null).map(v => [kinds[v.kind], v.id, r(v.x), r(v.y), r(v.z), r(v.yaw), v.team, r(v.turret - v.yaw)]);
+  return g.vehicles.filter(v => v.x != null).map(v => [kinds[v.kind], v.id, r(v.x), r(v.y), r(v.z), r(v.yaw), v.team, r(v.turret - v.yaw)])
+    .concat((g.shells || []).map(s => ['S', s.id, r(s.x), r(s.y), r(s.z), r(Math.atan2(-s.vx, -s.vz)), s.team, r(Math.atan2(s.vy, Math.hypot(s.vx, s.vz)))]));
 }
 
 // Bots pick an insertion (boat only where the map has water).

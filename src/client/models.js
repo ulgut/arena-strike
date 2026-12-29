@@ -263,6 +263,15 @@ export function makeHeldItem(id, icon, team = 0) {
   return g;
 }
 
+// tank shell in flight: a glowing slug (points along -z)
+export function makeShell() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.7, 8).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb040, toneMapped: false })));
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff8a30, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  glow.position.z = 0.25; g.add(glow);
+  return g;
+}
+
 // ---------------------------------------------------------------- tech: grenade, camera, drone, jet
 export function makeGrenade() {
   const g = new THREE.Group();

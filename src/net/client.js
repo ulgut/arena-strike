@@ -221,7 +221,7 @@ export class ClientSession {
         if ((me.vehicle.kind === 'boat' ? inp.fire : inp.vfire) && t >= (this.vfT || 0)) { this.vfT = t + (me.vehicle.kind === 'tank' ? 1.6 : 0.1); 
           let d = forwardFrom(me.yaw, me.pitch);
           if (me.aimPoint) { const ox = me.vehicle.x, oy = me.vehicle.y + (me.vehicle.kind === 'tank' ? 2.4 : 1.9), oz = me.vehicle.z; const a = [me.aimPoint[0] - ox, me.aimPoint[1] - oy, me.aimPoint[2] - oz], l = Math.hypot(...a); if (l > 2) d = a.map(x => x / l); }
-          this.link.send({ t: 'vf', d: d.map(v => +v.toFixed(4)) }); }
+          this.link.send({ t: 'vf', d: d.map(v => +v.toFixed(4)), a: me.aimPoint ? me.aimPoint.map(v => +v.toFixed(2)) : undefined }); }
         if (inp.bail) this.link.send({ t: 'bail' });
       } else if (me.ride) {
         canShoot = false;

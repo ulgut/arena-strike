@@ -1,7 +1,7 @@
 // Three.js renderer: map building, avatars, first-person viewmodels, effects.
 import * as THREE from 'three';
 import { getTexture, radialSprite, textSprite } from './textures.js';
-import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute, makeJeep, makeTank, makeBoat, makeTankWreck, makeHeliWreck, makeDebris, makeHeldItem } from './models.js';
+import { makeSoldier, setSoldierGun, makeGun, makePickup, makeGrenade, makeCamera, makeDrone, makeJet, makeHeli, makeChute, makeJeep, makeTank, makeBoat, makeTankWreck, makeHeliWreck, makeDebris, makeHeldItem, makeShell } from './models.js';
 import { ITEM_INFO } from './hotbar.js';
 import { EYE_H, CROUCH_EYE, TEAMS, EMOTES } from '../sim/constants.js';
 import { WEAPONS } from '../sim/weapons.js';
@@ -803,7 +803,7 @@ export class Renderer {
       seen.add(id);
       let m = this.entMeshes.get(id);
       if (!m) {
-        const obj = kind === 'g' ? makeGrenade() : kind === 'c' ? makeCamera(team) : kind === 'd' ? makeDrone(team) : kind === 'h' ? makeHeli(team)
+        const obj = kind === 'S' ? makeShell() : kind === 'g' ? makeGrenade() : kind === 'c' ? makeCamera(team) : kind === 'd' ? makeDrone(team) : kind === 'h' ? makeHeli(team)
           : kind === 'J' ? makeJeep(team) : kind === 'T' ? makeTank(team) : kind === 'B' ? makeBoat(team) : makeJet(team);
         obj.position.set(x, y, z); obj.rotation.y = yaw;
         this.scene.add(obj);
@@ -816,7 +816,7 @@ export class Renderer {
       }
       m.tx = x; m.ty = y; m.tz = z; m.tyaw = yaw;
       const o = m.obj;
-      const exact = state.entPose ? state.entPose(kind, id) : null;
+      const exact = kind === 'S' ? { x, y, z, yaw } : state.entPose ? state.entPose(kind, id) : null;   // shells: fast, no smoothing
       if (exact) { o.position.set(exact.x, exact.y, exact.z); o.rotation.y = exact.yaw; }   // locally computed: no smoothing lag
       else {
         const k = Math.min(1, dt * (kind === 'j' ? 8 : 12));
@@ -824,6 +824,11 @@ export class Renderer {
         let dy = yaw - o.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); o.rotation.y += dy * k;
       }
       const u = o.userData;
+      if (kind === 'S') {
+        o.rotation.set(e[7] || 0, yaw, 0, 'YXZ');
+        m.trailT = (m.trailT || 0) - dt;
+        if (m.trailT <= 0) { m.trailT = 0.012; this.spark(o.position.x, o.position.y, o.position.z, this.fireTex, 0.7, 0.35); }
+      }
       if (kind === 'g') u.led.visible = Math.sin(t * 20) > 0;
       if (kind === 'c') u.led.visible = Math.sin(t * 6) > 0;
       if (kind === 'd') { for (const r of u.rotors) r.rotation.y += dt * 40; }
@@ -879,7 +884,7 @@ export class Renderer {
   crosshairTarget(world, i = 0) {
     const v = this.views[i]; if (!v || !world) return null;
     const c = v.cam, o = c.position, d = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion);
-    const r = world.raycast(o.x, o.y, o.z, d.x, d.y, d.z, 250);
+    const r = world.raycast(o.x, o.y, o.z, d.x, d.y, d.z, 450);
     return [o.x + d.x * r.t, o.y + d.y * r.t, o.z + d.z * r.t];
   }
 
