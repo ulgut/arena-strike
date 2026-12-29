@@ -40,14 +40,27 @@ export class Hud {
       el.style.left = pids.length === 2 ? (i * 50) + '%' : '0';
       el.style.width = pids.length === 2 ? '50%' : '100%';
       el.innerHTML = `
-        <div class="vignette"></div><div class="scope" style="--d:${pids.length === 2 ? 'min(86vh, 46vw)' : 'min(86vh, 92vw)'}"><div class="lens"><svg viewBox="-100 -100 200 200">
-          <defs><radialGradient id="lg${i}"><stop offset="0.7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.65"/></radialGradient></defs>
-          <circle r="100" fill="url(#lg${i})"/>
-          <g fill="#000"><rect x="-100" y="-1.3" width="80" height="2.6"/><rect x="20" y="-1.3" width="80" height="2.6"/><rect x="-1.3" y="20" width="2.6" height="80"/><rect x="-1.3" y="-100" width="2.6" height="80"/></g>
-          <g stroke="#000" stroke-width="0.35"><line x1="-20" y1="0" x2="20" y2="0"/><line x1="0" y1="-20" x2="0" y2="20"/></g>
-          <g fill="#000">${[-16, -12, -8, -4, 4, 8, 12, 16].map(d => `<circle cx="${d}" cy="0" r="0.7"/><circle cx="0" cy="${d}" r="0.7"/>`).join('')}</g>
-          <circle r="0.8" fill="#ff2a2a"/>
-          <circle r="99" fill="none" stroke="#111" stroke-width="3"/></svg></div></div>
+        <div class="vignette"></div><div class="scope" style="--d:${pids.length === 2 ? 'min(94vh, 48vw)' : 'min(94vh, 96vw)'}"><div class="lens"><svg viewBox="-100 -100 200 200">
+          <defs>
+            <radialGradient id="lg${i}"><stop offset="0.62" stop-color="#000" stop-opacity="0"/><stop offset="0.9" stop-color="#05080c" stop-opacity="0.35"/><stop offset="1" stop-color="#000" stop-opacity="0.92"/></radialGradient>
+            <radialGradient id="lt${i}" cx="0.38" cy="0.3" r="0.8"><stop offset="0" stop-color="#bfe3ff" stop-opacity="0.10"/><stop offset="0.5" stop-color="#7fb4ff" stop-opacity="0.03"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+          </defs>
+          <circle r="100" fill="url(#lt${i})"/><circle r="100" fill="url(#lg${i})"/>
+          <g fill="#06080b">
+            <rect x="-100" y="-2" width="62" height="4"/><rect x="38" y="-2" width="62" height="4"/>
+            <rect x="-2" y="38" width="4" height="62"/><rect x="-2" y="-100" width="4" height="62"/>
+          </g>
+          <g stroke="#06080b" stroke-width="0.45">
+            <line x1="-38" y1="0" x2="-2.2" y2="0"/><line x1="2.2" y1="0" x2="38" y2="0"/>
+            <line x1="0" y1="-38" x2="0" y2="-2.2"/><line x1="0" y1="2.2" x2="0" y2="38"/>
+            ${[-30, -22.5, -15, -7.5, 7.5, 15, 22.5, 30].map(d => `<line x1="${d}" y1="-1.3" x2="${d}" y2="1.3"/>`).join('')}
+          </g>
+          <g stroke="#06080b" stroke-width="0.55" fill="#06080b" font-family="system-ui, sans-serif" font-size="3" font-weight="700">
+            ${[[7, 7, 1], [13, 5.5, 2], [19, 4, 3], [25, 2.6, 4]].map(([y, w, n]) => `<line x1="${-w}" y1="${y}" x2="${w}" y2="${y}"/><text x="${w + 1.6}" y="${y + 1}" stroke="none">${n}</text>`).join('')}
+          </g>
+          <circle r="0.75" fill="#ff3030"/>
+          <circle r="98.5" fill="none" stroke="#0a0d12" stroke-width="3"/><circle r="96.6" fill="none" stroke="#6f93b8" stroke-opacity="0.35" stroke-width="0.6"/></svg>
+          <div class="sc-range"></div><div class="sc-zoom"></div></div></div>
         <div class="dmgind"></div>
         <div class="xhair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b></b></div>
         <div class="hitm">✕</div>
@@ -68,7 +81,7 @@ export class Hud {
         pid, el, xhair: q('.xhair'), hitm: q('.hitm'), hp: q('.hpnum'), hpbar: q('.hpbar i'), shbar: q('.shbar i'), shwrap: q('.shbar'),
         wname: q('.wname'), ammo: q('.ammo'), hotbar: q('.hotbar'), invgrid: q('.invgrid'), powers: q('.powers'), streak: q('.streak'), center: q('.center'),
         mm: q('.minimap'), mmT: 0, ridebar: q('.ridebar'), dropbar: q('.dropbar'), wheel: q('.wheel'), wheelKey: null,
-        death: q('.death'), vignette: q('.vignette'), scope: q('.scope'), dmgind: q('.dmgind'), prot: q('.prot'),
+        death: q('.death'), vignette: q('.vignette'), scope: q('.scope'), lens: q('.lens'), scRange: q('.sc-range'), scZoom: q('.sc-zoom'), dmgind: q('.dmgind'), prot: q('.prot'),
         hitT: 0, centerT: 0, vigT: 0, last: {},
       };
     });
@@ -218,6 +231,18 @@ export class Hud {
       const sk = Math.max(0, (v.scopeK - 0.45) / 0.55);
       v.scope.style.display = sk > 0 ? 'block' : 'none';
       v.scope.style.opacity = sk.toFixed(2);
+      if (sk > 0) {   // Fortnite-style: lens punches in as you scope, live range finder + zoom level
+        v.lens.style.transform = `translate(-50%, -50%) scale(${(1.12 - 0.12 * sk).toFixed(3)})`;
+        v.rangeT = (v.rangeT || 0) - dt;
+        if (v.rangeT <= 0 && state.world) {
+          v.rangeT = 0.1;
+          const cp = Math.cos(p.pitch), d = [-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp];
+          const ey = p.y + (p.crouch ? 1.1 : 1.6);
+          const h = state.world.raycast(p.x, ey, p.z, d[0], d[1], d[2], def.range || 400);
+          set(v, 'scRange', v.scRange, h.hit ? `${Math.round(h.t)}<small>m</small>` : '---<small>m</small>');
+          set(v, 'scZoom', v.scZoom, `${def.zoom}×`);
+        }
+      }
       v.el.classList.toggle('crouched', !!(p.alive && p.crouch));
       const dp = p.alive ? p.drop : null;
       set(v, 'dropbar', v.dropbar,
@@ -232,7 +257,7 @@ export class Hud {
         ? `${ico} <b>YOU'RE DRIVING THE ${rk.toUpperCase()}</b> · <b>${Math.ceil(left)}s</b><br><kbd>W</kbd><kbd>S</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> steer · ${rk === 'boat' ? 'click: machine gun' : `click: your gun · <kbd>Space</kbd> ${rk === 'tank' ? 'cannon' : 'mounted MG'}`} · <kbd>F</kbd> bail out · ram enemies!`
         : `<span class="cinetitle">${ico} ${rk.toUpperCase()} INSERTION</span><br>rolling to the front · you take the wheel in ${Math.ceil(left)}s`);
       v.el.classList.toggle('cine', !!(p.alive && (p.drop === 'heli' || p.drop === 'exit' || (p.ride && p.ride.phase === 'auto'))));
-      v.prot.classList.toggle('hidden', !(p.alive && p.protectUntil > state.time));
+      v.prot.classList.toggle('hidden', !(p.alive && p.protectUntil > state.time) || sk > 0);
       // death overlay
       if (!p.alive) {
         const killer = p.killedBy && state.players.get(p.killedBy);
