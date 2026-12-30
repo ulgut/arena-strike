@@ -368,3 +368,5 @@ body.is-touch .kb-only { display: none; }
 .tbtn[data-b="fire"].interact { background: #1f8f5ab8; border-color: #7dffb5; }
 .tbtn[data-b="fire"].interact i { font-size: 10px; }
 .hb-hint .full { color: #7dffb5; }
+.ammo small.out { color: #ff6060; }
+.adsdot { display: none; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #ff2a2a; box-shadow: 0 0 0 1px #0009, 0 0 6px #ff2a2a; z-index: 2; pointer-events: none; }

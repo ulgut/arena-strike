@@ -13,9 +13,15 @@ WEAPONS.drone = { id: 'drone', name: 'Attack Drone', dmg: 11, head: 1.5, rate: 0
 
 export const PRIMARIES = ['rifle', 'smg', 'shotgun', 'sniper'];
 
-export function makeWeaponState(id) {
-  return { id, mag: WEAPONS[id].mag, next: 0, reloadUntil: 0 };
+// reserve: spare rounds (undefined = unlimited: your starting guns, bots, PSG). Picked-up guns are finite:
+// a full magazine + PICKUP_MAGS spare magazines; run over the same gun again for more.
+export const PICKUP_MAGS = 3, DROP_MAGS = 2;
+export function makeWeaponState(id, finite = false) {
+  const st = { id, mag: WEAPONS[id].mag, next: 0, reloadUntil: 0 };
+  if (finite) st.reserve = WEAPONS[id].mag * PICKUP_MAGS;
+  return st;
 }
+export const hasAmmo = w => w.mag > 0 || w.reserve == null || w.reserve > 0;
 
 export function defaultLoadout() {
   return [makeWeaponState('rifle'), makeWeaponState('pistol')];
@@ -80,14 +86,23 @@ export function weaponTick(p, now, input, aimDir) {
   const cdef = WEAPONS[cw.id];
   if (cw !== w) { p.fireHeld = !!input.fire; return null; }
 
-  if (w.reloadUntil && now >= w.reloadUntil) { w.mag = def.mag; w.reloadUntil = 0; }
-  if (input.reload && !w.reloadUntil && w.mag < def.mag) w.reloadUntil = now + def.reload;
+  if (w.reloadUntil && now >= w.reloadUntil) {
+    if (w.reserve == null) w.mag = def.mag;
+    else { const take = Math.min(def.mag - w.mag, w.reserve); w.mag += take; w.reserve -= take; }
+    w.reloadUntil = 0;
+  }
+  const canReload = w.reserve == null || w.reserve > 0;
+  if (input.reload && !w.reloadUntil && w.mag < def.mag && canReload) w.reloadUntil = now + def.reload;
 
   let result = null;
   const trigger = input.fire && (def.auto || !p.fireHeld);
   if (trigger && now >= w.next && now >= (p.swapUntil || 0) && !w.reloadUntil) {
     if (w.mag <= 0) {
-      w.reloadUntil = now + def.reload;
+      if (canReload) w.reloadUntil = now + def.reload;
+      else {   // completely out: switch to a gun that still has ammo
+        const k = p.weapons.findIndex(x => x !== w && hasAmmo(x));
+        if (k >= 0) { p.cur = k; p.swapUntil = now + 0.15; }
+      }
     } else {
       if (!rapid) w.mag--;
       w.next = now + def.rate * (rapid ? 0.55 : 1);
@@ -102,7 +117,7 @@ export function weaponTick(p, now, input, aimDir) {
       // dual wield: the second gun fires too (a bit less accurate)
       if (p.dual) for (let i = 0; i < def.pellets; i++) pellets.push(spreadDir(aimDir, spread * 1.3 + 0.004));
       result = { weapon: w.id, pellets };
-      if (w.mag <= 0 && !rapid) w.reloadUntil = now + def.reload + 0.15;
+      if (w.mag <= 0 && !rapid && canReload) w.reloadUntil = now + def.reload + 0.15;
     }
   }
   p.fireHeld = !!input.fire;

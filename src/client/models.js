@@ -63,9 +63,11 @@ export function makeGun(id) {
       g.add(mesh(box(0.055, 0.09, 0.2), accent, 0, -0.01, 0.2));
       g.add(mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.25, 8).rotateX(Math.PI / 2), dark, 0, 0.01, -0.48));
       g.add(mesh(box(0.035, 0.05, 0.08), dark, 0, 0.075, -0.1));
-      g.add(mesh(box(0.05, 0.045, 0.012), dark, 0, 0.12, -0.13));
-      g.add(new THREE.Mesh(box(0.006, 0.006, 0.004), new THREE.MeshBasicMaterial({ color: 0xff2020 })).translateY(0.12).translateZ(-0.122));
-      sightY = 0.12;
+      // see-through reflex sight: an open frame + faint glass (the aim dot itself is drawn by the HUD at the exact centre)
+      g.add(mesh(box(0.05, 0.005, 0.012), dark, 0, 0.1405, -0.13)); g.add(mesh(box(0.05, 0.005, 0.012), dark, 0, 0.0995, -0.13));
+      g.add(mesh(box(0.005, 0.045, 0.012), dark, -0.0225, 0.12, -0.13)); g.add(mesh(box(0.005, 0.045, 0.012), dark, 0.0225, 0.12, -0.13));
+      g.add(new THREE.Mesh(box(0.04, 0.036, 0.002), new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.12, depthWrite: false })).translateY(0.12).translateZ(-0.13));
+      sightY = 0.12; g.userData.reflex = true;
       muzzleZ = -0.6;
   }
   const m = new THREE.Object3D();

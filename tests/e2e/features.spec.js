@@ -155,6 +155,11 @@ test('dropping items: Z drops the gun / gadget in hand, it lies on the ground, w
   await expect.poll(() => page.evaluate(() => window.__fps.session.game.pickups.find(q => q.dropped && q.item === 'rifle').left)).toBe(true);
   await page.evaluate(() => { const s = window.__fps.session, g = s.game, p = g.players.get(s.localIds[0]), d = g.pickups.find(q => q.dropped && q.item === 'rifle'); p.x = d.x; p.z = d.z; });
   await expect.poll(async () => (await me(page)).guns).toEqual(['pistol', 'rifle']);
+  // a dropped gun has finite ammo: the magazine + 2 spare magazines (no more unlimited reloads)
+  const rifle = await page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); const w = p.weapons.find(x => x.id === 'rifle'); return { mag: w.mag, reserve: w.reserve }; });
+  expect(rifle).toEqual({ mag: 30, reserve: 60 });
+  await page.keyboard.press('Digit2');
+  await expect(page.locator('.ammo')).toContainText('/60');
   await expect(page.locator('.hotbar .hb-drop')).toBeVisible();
 });
 

@@ -713,7 +713,8 @@ export class Renderer {
     }
     v.spr = (v.spr || 0) + ((p.sprint && p.alive ? 1 : 0) - (v.spr || 0)) * Math.min(1, dt * 10);
     const ads = v.ads;
-    const sightY = (u.sightY || 0.06) * 0.42;
+    // aiming: a reflex sight is centred on the aim point; iron sights sit just under it (the post never covers the target)
+    const sightY = (u.sightY || 0.06) * 0.42 + (u.reflex ? 0 : 0.0035);
     const bx = 0.19 * (1 - ads), by = -0.16 * (1 - ads) - sightY * ads, bz = -0.36 - 0.03 * ads;
     v.vmRoot.position.set(
       bx + Math.sin(v.bobT) * 0.01 * bob + env * 0.03,

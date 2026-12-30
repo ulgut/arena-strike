@@ -148,11 +148,15 @@ export class ClientSession {
           break;
         }
         case 'pickup':
-          if (e.id === this.myId && e.kind === 'drop' && WEAPONS[e.item] && !me.weapons.some(w => w.id === e.item)) me.weapons.push({ ...makeWeaponState(e.item), mag: e.mag ?? WEAPONS[e.item].mag });
+          if (e.id === this.myId && e.kind === 'drop' && WEAPONS[e.item]) {
+            const w = me.weapons.find(x => x.id === e.item);
+            if (!w) me.weapons.push({ ...makeWeaponState(e.item), mag: e.mag ?? WEAPONS[e.item].mag, reserve: e.res });
+            else if (w.reserve != null) w.reserve += e.add || 0; else w.mag = WEAPONS[e.item].mag;
+          }
           if (e.id === this.myId && e.kind === 'weapon') {
             const has = me.weapons.findIndex(w => w.id === e.w);
-            if (has >= 0) me.weapons[has].mag = WEAPONS[e.w].mag;
-            else { me.weapons[0] = makeWeaponState(e.w); me.cur = 0; me.swapUntil = this.time + 0.3; }
+            if (has >= 0) { const w = me.weapons[has]; w.mag = WEAPONS[e.w].mag; if (w.reserve != null) w.reserve = Math.max(w.reserve, e.res ?? 0); }
+            else { me.weapons[0] = { ...makeWeaponState(e.w, !me.psg), ...(e.res != null ? { reserve: e.res } : {}) }; me.cur = 0; me.swapUntil = this.time + 0.3; }
           }
           break;
         case 'drive': if (e.id === this.myId && me.ride) { me.ride.phase = 'drive'; me.ride.until = e.until; me.vehicle = { kind: e.kind, x: e.x, y: e.y, z: e.z, yaw: e.yaw, speed: 0 }; } break;

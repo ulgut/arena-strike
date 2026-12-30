@@ -34,7 +34,7 @@ export function hotbarItems(p) {
 // { txt: small corner label, ready: usable now }
 export function itemStatus(p, it, now) {
   const cd = t => Math.max(0, (t || 0) - now);
-  if (it.k === 'w') { const w = p.weapons[it.i]; return { txt: String(w.mag), ready: true }; }
+  if (it.k === 'w') { const w = p.weapons[it.i]; const out = w.mag <= 0 && w.reserve === 0; return { txt: out ? 'EMPTY' : String(w.mag), ready: !out }; }
   if (it.k === 's') return { txt: '×' + p.inv[it.id], ready: true };
   switch (it.id) {
     case 'gren': return { txt: `${p.gren ?? 0}/${p.grenMax || GREN_MAX}`, ready: (p.gren ?? 0) > 0 };

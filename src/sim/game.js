@@ -3,7 +3,7 @@ import {
   TICK, EYE_H, CROUCH_EYE, CROUCH_H, PLAYER_R, PLAYER_H, RESPAWN_TIME, SPAWN_PROTECT, REGEN_DELAY, REGEN_RATE,
   MAX_HP, DEFAULT_KILL_TARGET, DROP_TOWARD_CENTER, SPRINT_SPEED, MEDKIT_MAX, STREAK_REWARDS, BOT_LEVELS, BOT_NAMES, TEAMS, DUAL_WIELD_AT, COMMANDS, EMOTES,
 } from './constants.js';
-import { WEAPONS, PRIMARIES, ALL_GUNS, makeWeaponState, defaultLoadout, loadoutFor, isPSG, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
+import { WEAPONS, PRIMARIES, ALL_GUNS, PICKUP_MAGS, DROP_MAGS, makeWeaponState, defaultLoadout, loadoutFor, isPSG, damageFalloff, forwardFrom, weaponTick } from './weapons.js';
 export const PSG = { hp: 500, dmg: 2, speed: 1.25 };
 import { World, rayAABB } from './world.js';
 import { movePlayer } from './movement.js';
@@ -491,19 +491,20 @@ export class Game {
   // (grenade, medkit or a stored kill-streak gadget). Anyone can pick it up; it disappears after 60 s.
   dropItem(p, it) {
     if (!p.alive || p.ride || p.drop || !it) return false;
-    let item, mag;
+    let item, mag, res;
     if (it.k === 'w') {
       if (!WEAPONS[it.w] || WEAPONS[it.w].hidden) return false;
       const idx = p.weapons.findIndex(w => w.id === it.w);
       if (p.ctrl !== 'remote' && (idx < 0 || p.weapons.length < 2)) return false;
       if (idx >= 0) {
         if (p.weapons.length < 2) return false;
-        mag = p.weapons[idx].mag;
+        mag = p.weapons[idx].mag; res = p.weapons[idx].reserve ?? WEAPONS[it.w].mag * DROP_MAGS;
         p.weapons.splice(idx, 1);
         if (p.cur >= p.weapons.length || p.cur === idx) p.cur = 0; else if (p.cur > idx) p.cur--;
         p.swapUntil = this.time + 0.3;
       }
       item = it.w;
+      if (res == null) { mag = WEAPONS[it.w].mag; res = WEAPONS[it.w].mag * DROP_MAGS; }
     } else if (it.id === 'gren') { if (!(p.gren > 0)) return false; p.gren--; if (!p.grenRegen) p.grenRegen = this.time + GREN_REGEN; item = 'gren'; }
     else if (it.id === 'med') { if (!(p.medkits > 0)) return false; p.medkits--; item = 'med'; }
     else if (STREAK_ITEMS.includes(it.id)) { if (!(p.inv[it.id] > 0)) return false; p.inv[it.id]--; item = it.id; }
@@ -514,9 +515,9 @@ export class Game {
       const fx = -Math.sin(p.yaw + da), fz = -Math.cos(p.yaw + da);
       if (!this.world.collide(p.x + fx * 1.6, p.y + 0.3, p.z + fz * 1.6, 0.3, 1)) { x = p.x + fx * 1.6; z = p.z + fz * 1.6; break; }
     }
-    const pk = { kind: 'drop', item, mag, x: +x.toFixed(2), z: +z.toFixed(2), y: this.world.groundBelow(x, p.y + 1, z, 0.1), i: this.pickups.length, active: true, respawnAt: Infinity, dropped: true, expires: this.time + 60, armAt: this.time + 0.8, by: p.id };
+    const pk = { kind: 'drop', item, mag, res, x: +x.toFixed(2), z: +z.toFixed(2), y: this.world.groundBelow(x, p.y + 1, z, 0.1), i: this.pickups.length, active: true, respawnAt: Infinity, dropped: true, expires: this.time + 60, armAt: this.time + 0.8, by: p.id };
     this.pickups.push(pk);
-    this.events.push({ type: 'dropped', id: p.id, pk: { kind: pk.kind, item, mag, x: pk.x, y: pk.y, z: pk.z, i: pk.i } });
+    this.events.push({ type: 'dropped', id: p.id, pk: { kind: pk.kind, item, mag, res, x: pk.x, y: pk.y, z: pk.z, i: pk.i } });
     return true;
   }
 
@@ -529,14 +530,19 @@ export class Game {
         const it = pk.item;
         if (WEAPONS[it]) {
           const has = p.weapons.findIndex(w => w.id === it);
-          if (has >= 0) { if (p.weapons[has].mag >= WEAPONS[it].mag) continue; p.weapons[has].mag = WEAPONS[it].mag; }
-          else if (p.weapons.length < (p.psg ? ALL_GUNS.length : 2)) { if (p.ctrl !== 'remote') p.weapons.push({ ...makeWeaponState(it), mag: pk.mag ?? WEAPONS[it].mag }); }
+          if (has >= 0) {   // same gun: take its rounds as spare ammo
+            const w = p.weapons[has];
+            if (w.reserve == null) { if (w.mag >= WEAPONS[it].mag) continue; w.mag = WEAPONS[it].mag; }
+            else w.reserve += (pk.mag || 0) + (pk.res || 0);
+          }
+          else if (p.weapons.length < (p.psg ? ALL_GUNS.length : 2)) { if (p.ctrl !== 'remote') p.weapons.push({ ...makeWeaponState(it), mag: pk.mag ?? WEAPONS[it].mag, reserve: pk.res ?? WEAPONS[it].mag * DROP_MAGS }); }
           else continue;                                          // gun slots full: drop one first (Z)
         } else if (it === 'gren') { if ((p.gren || 0) >= (p.grenMax || GREN_MAX)) continue; p.gren = (p.gren || 0) + 1; }
         else if (it === 'med') { if ((p.medkits || 0) >= MEDKIT_MAX) continue; p.medkits = (p.medkits || 0) + 1; }
         else if (STREAK_ITEMS.includes(it)) { if (p.isBot) continue; p.inv[it] = (p.inv[it] || 0) + 1; }
         pk.active = false;
-        this.events.push({ type: 'pickup', id: p.id, i: pk.i, kind: 'drop', item: it, mag: pk.mag });
+        const got = WEAPONS[it] ? p.weapons.find(w => w.id === it) : null;
+        this.events.push({ type: 'pickup', id: p.id, i: pk.i, kind: 'drop', item: it, mag: got && p.ctrl !== 'remote' ? got.mag : pk.mag, res: got && p.ctrl !== 'remote' ? got.reserve : pk.res, add: (pk.mag || 0) + (pk.res || 0) });
         this.events.push({ type: 'pkup', i: pk.i, active: false });
         continue;
       }
@@ -549,19 +555,21 @@ export class Game {
         else if (pk.p === 'speed') p.power.speed = this.time + 15;
         else this.healthSurge(p);
       } else {
-        const has = p.weapons.findIndex(w => w.id === pk.w);
-        if (has >= 0) {
-          if (p.weapons[has].mag >= WEAPONS[pk.w].mag) continue;
-          p.weapons[has].mag = WEAPONS[pk.w].mag;
+        const has = p.weapons.findIndex(w => w.id === pk.w), max = WEAPONS[pk.w].mag, full = max * PICKUP_MAGS;
+        if (has >= 0) {   // same gun again: ammo refill
+          const w = p.weapons[has];
+          if (w.mag >= max && (w.reserve == null || w.reserve >= full)) continue;
+          w.mag = max; if (w.reserve != null) w.reserve = Math.max(w.reserve, full);
         } else if (p.ctrl !== 'remote') {
-          p.weapons[0] = makeWeaponState(pk.w);
+          p.weapons[0] = makeWeaponState(pk.w, !p.isBot && !p.psg);   // picked-up guns have finite ammo
           p.cur = 0;
           p.swapUntil = this.time + 0.3;
         }
       }
       pk.active = false;
       pk.respawnAt = this.time + (pk.kind === 'health' ? 15 : pk.kind === 'power' ? 35 : 20);
-      this.events.push({ type: 'pickup', id: p.id, i: pk.i, kind: pk.kind, w: pk.w, p: pk.p });
+      const ws = pk.kind === 'weapon' ? p.weapons.find(w => w.id === pk.w) : null;
+      this.events.push({ type: 'pickup', id: p.id, i: pk.i, kind: pk.kind, w: pk.w, p: pk.p, ...(ws ? { mag: ws.mag, res: ws.reserve } : {}) });
       this.events.push({ type: 'pkup', i: pk.i, active: false });
     }
   }

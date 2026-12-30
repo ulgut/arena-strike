@@ -62,6 +62,7 @@ export class Hud {
           <circle r="98.5" fill="none" stroke="#0a0d12" stroke-width="3"/><circle r="96.6" fill="none" stroke="#6f93b8" stroke-opacity="0.35" stroke-width="0.6"/></svg>
           <div class="sc-range"></div><div class="sc-zoom"></div></div></div>
         <div class="dmgind"></div>
+        <div class="adsdot"></div>
         <div class="xhair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b></b></div>
         <div class="hitm">✕</div>
         <div class="tag">${esc(labels[i] || '')}</div>
@@ -81,7 +82,7 @@ export class Hud {
         pid, el, xhair: q('.xhair'), hitm: q('.hitm'), hp: q('.hpnum'), hpbar: q('.hpbar i'), shbar: q('.shbar i'), shwrap: q('.shbar'),
         wname: q('.wname'), ammo: q('.ammo'), hotbar: q('.hotbar'), invgrid: q('.invgrid'), powers: q('.powers'), streak: q('.streak'), center: q('.center'),
         mm: q('.minimap'), mmT: 0, ridebar: q('.ridebar'), dropbar: q('.dropbar'), wheel: q('.wheel'), wheelKey: null,
-        death: q('.death'), vignette: q('.vignette'), scope: q('.scope'), lens: q('.lens'), scRange: q('.sc-range'), scZoom: q('.sc-zoom'), dmgind: q('.dmgind'), prot: q('.prot'),
+        death: q('.death'), adsdot: q('.adsdot'), vignette: q('.vignette'), scope: q('.scope'), lens: q('.lens'), scRange: q('.sc-range'), scZoom: q('.sc-zoom'), dmgind: q('.dmgind'), prot: q('.prot'),
         hitT: 0, centerT: 0, vigT: 0, last: {},
       };
     });
@@ -210,7 +211,7 @@ export class Hud {
       set(v, 'wname', v.wname, def.name);
       const reloading = ws && ws.reloadUntil > state.time;
       const rapid = p.power && p.power.rapid > state.time;
-      set(v, 'ammo', v.ammo, reloading ? '<span class="rl">RELOADING</span>' : ws ? `${rapid ? '∞' : ws.mag}<small>/${def.mag}</small>` : '');
+      set(v, 'ammo', v.ammo, reloading ? '<span class="rl">RELOADING</span>' : ws ? `${rapid ? '∞' : ws.mag}<small class="${ws.reserve === 0 ? 'out' : ''}">/${ws.reserve == null ? '∞' : ws.reserve}</small>` : '');
       this.drawHotbar(v, p, state);
       // powerups
       let pw = '';
@@ -232,6 +233,7 @@ export class Hud {
       v.xhair.style.setProperty('--gap', gap.toFixed(1) + 'px');
       const zoomed = p.alive && p.zoom && def.zoom;
       v.xhair.style.display = !p.alive || p.zoom ? 'none' : '';
+      v.adsdot.style.display = p.alive && p.zoom && !def.zoom ? 'block' : 'none';   // aiming down sights: exact aim point
       v.scopeK = Math.max(0, Math.min(1, (v.scopeK || 0) + (zoomed ? dt * 7 : -dt * 12)));
       const sk = Math.max(0, (v.scopeK - 0.45) / 0.55);
       v.scope.style.display = sk > 0 ? 'block' : 'none';
