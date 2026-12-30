@@ -106,11 +106,16 @@ export class Renderer {
     if (next !== this.dpr) { this.dpr = next; this.r.setPixelRatio(next); this.resize(); }
   }
 
+  // Resizing a canvas wipes it. Mobile Safari fires 'resize' constantly (toolbars sliding, Control Center), and
+  // the wiped canvas used to be shown until the next frame: short black flashes. So: skip no-op resizes, and
+  // redraw immediately after a real one.
   resize() {
     const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
+    if (w === this.w && h === this.h && this.dpr === this.sizedDpr) return;
     this.r.setSize(w, h);
-    this.w = w; this.h = h;
+    this.w = w; this.h = h; this.sizedDpr = this.dpr;
     this.layoutViews();
+    if (this.scene && this.views && this.views.length) { try { this.render(); } catch { /* first frame not ready yet */ } }
   }
 
   // ------------------------------------------------------------ map
@@ -838,6 +843,13 @@ export class Renderer {
         m.trailT = (m.trailT || 0) - dt;
         if (m.trailT <= 0) { m.trailT = 0.03; const bx = Math.sin(o.rotation.y) * 9, bz = Math.cos(o.rotation.y) * 9; this.spark(o.position.x + bx, o.position.y, o.position.z + bz, this.smokeTex, 2.2, 1.6); }
         const near = this.audioAt(o.position.x, o.position.z, state); if (near.dist < 40) this.shake = Math.max(this.shake, 0.35);
+      }
+      // a vehicle you're NOT driving never sweeps through your camera (e.g. the empty boat bobbing right next to you
+      // after you bail in a canal: its hull crossing the near plane flashed big black shapes on mobile)
+      if ((kind === 'J' || kind === 'T' || kind === 'B') && !exact && !this.views.some(vw => { const q = state.players.get(vw.pid); return q && q.ride && (q.ride.id === id || q.ride.v === id); })) {
+        let near = false;
+        for (const vw of this.views) { const c = vw.cam.position; if ((c.x - o.position.x) ** 2 + (c.z - o.position.z) ** 2 < 3.2 * 3.2 && Math.abs(c.y - o.position.y) < 4) near = true; }
+        o.visible = !near;
       }
       if ((kind === 'J' || kind === 'T' || kind === 'B') && u.turret) {
         let tdy = (e[7] || 0) - u.turret.rotation.y; tdy = Math.atan2(Math.sin(tdy), Math.cos(tdy)); u.turret.rotation.y += tdy * Math.min(1, dt * 5);

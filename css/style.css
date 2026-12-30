@@ -364,3 +364,4 @@ body.is-touch .kb-only { display: none; }
 }
 #touch.inboat .tbtn[data-b="vfire"] { display: none !important; }
 #touch.invehicle .tbtn[data-b="jump"] { display: none; }
+.kf .m { color: #ffd27a; font-size: 11px; font-weight: 700; margin-left: 4px; }

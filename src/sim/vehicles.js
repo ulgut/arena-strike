@@ -189,7 +189,7 @@ function dismount(g, v, rider) {
     rider.y = v.y + v.spec.seat;
   }
   rider.ride = null; rider.vy = 3; rider.vx = rider.vz = 0; rider.onGround = false;
-  v.phase = 'parked'; v.parkUntil = g.time + 4; v.speed = 0;
+  v.phase = 'parked'; v.parkUntil = g.time + (v.kind === 'boat' ? 1.5 : 4); v.speed = 0;   // an empty boat in a narrow canal is in your face: gone quickly
   g.events.push({ type: 'dismount', id: rider.id, kind: v.kind, x: +rider.x.toFixed(2), y: +rider.y.toFixed(2), z: +rider.z.toFixed(2) });
 }
 

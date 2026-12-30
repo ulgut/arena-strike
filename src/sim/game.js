@@ -320,7 +320,8 @@ export class Game {
     victim.shield = 0;
     victim.power = { speed: 0, damage: 0, rapid: 0 };
     victim.respawnAt = this.time + RESPAWN_TIME;
-    this.events.push({ type: 'kill', k: killer ? killer.id : null, v: victim.id, w: weaponId, h: head });
+    const m = killer && killer !== victim ? Math.round(Math.hypot(killer.x - victim.x, killer.y - victim.y, killer.z - victim.z)) : null;   // kill distance (kill feed)
+    this.events.push({ type: 'kill', k: killer ? killer.id : null, v: victim.id, w: weaponId, h: head, m });
     if (killer && killer !== victim) {
       killer.kills++;
       killer.streak++;

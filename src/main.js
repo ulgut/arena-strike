@@ -135,8 +135,8 @@ function loop(t) {
     p.yaw += dt * 0.06;
     renderer.update(s, dt);
   }
+  renderer.adapt(dt);   // before drawing: a resolution change resizes (wipes) the canvas, which this frame then redraws
   if (++frameNo % RENDER_EVERY === 0) renderer.render();
-  renderer.adapt(dt);
   requestAnimationFrame(loop);
 }
 

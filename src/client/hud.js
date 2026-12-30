@@ -172,7 +172,7 @@ export class Hud {
     if (!vv) return;
     const name = p => `<span style="color:${TEAMS[p.team].css}">${esc(p.name)}</span>`;
     const wname = KILL_NAMES[ev.w] || (WEAPONS[ev.w] ? WEAPONS[ev.w].name : '');
-    const html = k && k !== vv ? `${name(k)} <span class="w">[${esc(wname)}${ev.h ? ' ◎' : ''}]</span> ${name(vv)}` : `${name(vv)} <span class="w">[fell]</span>`;
+    const html = k && k !== vv ? `${name(k)} <span class="w">[${esc(wname)}${ev.h ? ' ◎' : ''}]</span> ${name(vv)}${ev.m != null ? ` <span class="m">${ev.m} m</span>` : ''}` : `${name(vv)} <span class="w">[fell]</span>`;
     const el = document.createElement('div'); el.className = 'kf'; el.innerHTML = html;
     this.killfeed.prepend(el);
     while (this.killfeed.children.length > 6) this.killfeed.lastChild.remove();
