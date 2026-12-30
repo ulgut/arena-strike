@@ -198,7 +198,7 @@ class BotBrain {
       this.errT -= dt;
       if (this.errT <= 0) {
         this.errT = 0.3 + Math.random() * 0.4;
-        const focus = Math.max(0.55, 1.7 - (now - this.seenSince) * 0.6);
+        const focus = Math.max(0.75, 1.7 - (now - this.seenSince) * 0.6);   // settles, but never laser-accurate
         const tspeed = Math.hypot(tgt.vx, tgt.vz) / 7;
         const mag = lvl.aimErr * focus * (1 + tspeed * 0.6) * (p.onGround ? 1 : 1.5);
         this.errYaw = gauss() * mag; this.errPitch = gauss() * mag * 0.6;
