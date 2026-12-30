@@ -2,7 +2,7 @@
 import { WEAPONS } from '../sim/weapons.js';
 import { COMMANDS, EMOTES } from '../sim/constants.js';
 import { INSERTIONS } from '../sim/vehicles.js';
-import { hotbarItems, arrange, keyOf, invLayout, HOTBAR, INV_COLS, INV_CELL } from './hotbar.js';
+import { hotbarItems, arrange, keyOf, orderOf, invLayout, HOTBAR, INV_COLS, INV_CELL } from './hotbar.js';
 
 export function insertionPref() { const v = localStorage.getItem('fpsg1.ins'); return INSERTIONS.some(i => i.id === v) ? v : 'heli'; }
 
@@ -153,7 +153,7 @@ export class P1Controller {
 
     // ---- inventory grid (I): the mouse moves a cursor over the slots instead of looking around
     const items = p.alive ? arrange(hotbarItems(p), this.order) : [];
-    this.order = items.map(keyOf);
+    this.order = orderOf(items, this.order);
     if (I.tap('KeyI') && p.alive && !this.wheel) this.inv = this.inv ? null : { x: 0, y: INV_CELL * 0.9 };
     if (I.hbPick === -2) { I.hbPick = null; if (p.alive) this.inv = this.inv ? null : { x: 0, y: INV_CELL * 0.9 }; }
     if (!p.alive) this.inv = null;
@@ -207,7 +207,7 @@ export class P1Controller {
     // ---- hotbar: pick a slot (keys 1-9/0, wheel, tap, inventory click); the selected item is what you hold.
     // Guns shoot; a gadget in hand is used by the fire button (then you're back on your gun).
     if (p.alive && !this.wheel) {
-      const sel = this.held ? items.findIndex(it => it.id === this.held) : items.findIndex(it => it.k === 'w' && it.i === p.cur);
+      const sel = this.held ? items.findIndex(it => it && it.id === this.held) : items.findIndex(it => it && it.k === 'w' && it.i === p.cur);
       const pick = idx => {
         const it = items[idx]; if (!it) return;
         if (idx >= HOTBAR) {   // from the inventory: swap it into the selected hotbar slot
@@ -218,10 +218,13 @@ export class P1Controller {
       };
       for (let n = 0; n < HOTBAR; n++) if (I.tap('Digit' + ((n + 1) % 10))) pick(n);
       const nHot = Math.min(HOTBAR, items.length);
-      if (I.mouse.wheel && !this.inv && nHot) pick(((((sel < HOTBAR ? sel : 0) + Math.sign(I.mouse.wheel)) % nHot) + nHot) % nHot);
+      if (I.mouse.wheel && !this.inv && nHot) {   // next/previous non-empty hotbar slot
+        let k = sel >= 0 && sel < HOTBAR ? sel : 0;
+        for (let n = 0; n < nHot; n++) { k = (((k + Math.sign(I.mouse.wheel)) % nHot) + nHot) % nHot; if (items[k]) { pick(k); break; } }
+      }
       // drop: Z or the 🗑 slot drops the item in hand (in the inventory grid: the one under the cursor)
       let dropIt = null;
-      const selNow = this.held ? items.findIndex(it => it.id === this.held) : items.findIndex(it => it.k === 'w' && it.i === (inp.slot ?? p.cur));   // after this frame's picks
+      const selNow = this.held ? items.findIndex(it => it && it.id === this.held) : items.findIndex(it => it && it.k === 'w' && it.i === (inp.slot ?? p.cur));   // after this frame's picks
       if (I.tap('KeyZ') || I.hbPick === -1) dropIt = this.inv && hov >= 0 ? items[hov] : items[selNow];
       if (I.hbPick === -1) I.hbPick = null;
       if (dropIt) {
@@ -229,7 +232,7 @@ export class P1Controller {
         else if (['gren', 'med', 'uav', 'drone', 'airstrike', 'nuke'].includes(dropIt.id)) inp.dropItem = { k: 'g', id: dropIt.id };
       }
       if (I.hbPick != null) { pick(I.hbPick); I.hbPick = null; this.inv = null; }
-      if (this.held && !items.some(it => it.id === this.held)) this.held = null;   // used up (e.g. the last airstrike)
+      if (this.held && !items.some(it => it && it.id === this.held)) this.held = null;   // used up (e.g. the last airstrike)
       const fireEdge = (inp.fire && !this.fireWas) || (this.inv && I.tap('Mouse0'));   // latched: a very short click/tap still counts
       this.fireWas = inp.fire;
       if (this.inv) {

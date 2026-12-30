@@ -311,7 +311,7 @@ export class Hud {
     const show = p.alive && p.weapons && !(p.ride && p.ride.phase === 'auto') && p.drop !== 'heli' && p.drop !== 'exit';
     if (!show) { set(v, 'hotbar', v.hotbar, ''); v.invgrid.classList.add('hidden'); return; }
     const items = arrange(hotbarItems(p), hb.order), now = state.time;
-    const sel = hb.held ? items.findIndex(it => it.id === hb.held) : items.findIndex(it => it.k === 'w' && it.i === p.cur);
+    const sel = hb.held ? items.findIndex(it => it && it.id === hb.held) : items.findIndex(it => it && it.k === 'w' && it.i === p.cur);
     const slot = (idx, big, key) => {
       const it = items[idx];
       if (!it) return `<div class="hb-slot empty">${key != null ? `<span class="hb-key">${key}</span>` : ''}</div>`;
@@ -323,7 +323,7 @@ export class Hud {
     const touch = document.body.classList.contains('touchmode');
     const hint = held && hb.held === 'med' && fullHealth(p) ? `<div class="hb-hint">${held.icon} <b>Medkit</b> in hand · <span class="full">you're at full health</span> · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>`
       : held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · ${touch ? `tap <b>${held.cta}</b>` : '<kbd>F</kbd>'} to ${held.verb} · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>` : '';
-    const stored = Math.max(0, items.length - HOTBAR);
+    const stored = items.slice(HOTBAR).filter(Boolean).length;
     let row = '';
     for (let k = 0; k < HOTBAR; k++) row += slot(k, false, (k + 1) % 10);
     row += `<div class="hb-slot hb-bag ${stored ? 'has' : ''}" data-slot="-2" title="Inventory (I)"><span class="hb-key">I</span><span class="hb-ico">🎒</span><span class="hb-lbl">${stored ? '+' + stored : 'BAG'}</span></div>`;

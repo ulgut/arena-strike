@@ -36,7 +36,7 @@ test('procedural maps: same seed = same map, big map streams (far chunks hidden)
   await page.locator('#ctp-resume').click();
   await onStreet(page);
   const r = await page.evaluate(() => { const s = window.__fps.session, R = window.__fps.renderer; R.render(); return { size: s.game.map.size, chunks: R.chunks.length, visible: R.chunks.filter(c => c.obj.visible).length }; });
-  expect(r.size).toBe(640);
+  expect(r.size).toBe(960);
   expect(r.visible).toBeLessThan(r.chunks * 0.8);
 });
 
@@ -146,10 +146,18 @@ test('dropping items: Z drops the gun / gadget in hand, it lies on the ground, w
   await page.keyboard.press('KeyZ');                                         // the last gun can't be dropped
   await page.waitForTimeout(200);
   expect((await me(page)).guns).toEqual(['pistol']);
-  await page.keyboard.press('Digit2');                                       // grenade in hand -> Z drops one
+  // slots are fixed: the dropped rifle's slot 1 stays reserved (empty), the grenade is still on 3
+  await expect(page.locator('.hotbar .hb-slot').nth(0)).toHaveClass(/empty/);
+  await page.keyboard.press('Digit3');                                       // grenade in hand -> Z drops one
   const g0 = (await me(page)).gren;
   await page.keyboard.press('KeyZ');
   await expect.poll(async () => (await me(page)).gren).toBe(g0 - 1);
+  // drop the last one too: the slot goes empty (no "0/2"), it isn't removed or shifted
+  await page.keyboard.press('Digit3'); await page.keyboard.press('KeyZ');
+  await expect.poll(async () => (await me(page)).gren).toBe(0);
+  await expect(page.locator('.hotbar .hb-slot').nth(2)).toHaveClass(/empty/);
+  await expect(page.locator('.hotbar')).not.toContainText('0/2');
+  await expect(page.locator('.hotbar .hb-slot').nth(3)).toContainText('CAM');
   // walk away, then come back onto the rifle
   await page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); p.x += 6; });
   await expect.poll(() => page.evaluate(() => window.__fps.session.game.pickups.find(q => q.dropped && q.item === 'rifle').left)).toBe(true);

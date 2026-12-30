@@ -26,7 +26,10 @@ export const itemName = id => ITEM_INFO[id].name || (WEAPONS[id] && WEAPONS[id].
 
 export function hotbarItems(p) {
   const items = (p.weapons || []).map((w, i) => ({ k: 'w', i, id: w.id }));
-  for (const id of ['gren', 'cam', 'xray', 'med']) items.push({ k: 'g', id });
+  // grenades / medkits only while you have some (their slot stays reserved, shown empty, until they're back)
+  if ((p.gren ?? 0) > 0) items.push({ k: 'g', id: 'gren' });
+  items.push({ k: 'g', id: 'cam' }, { k: 'g', id: 'xray' });
+  if ((p.medkits ?? 0) > 0) items.push({ k: 'g', id: 'med' });
   for (const id of STREAK_ITEMS) if (p.inv && p.inv[id] > 0) items.push({ k: 's', id });
   return items;
 }
@@ -49,11 +52,18 @@ export const HOTBAR = 10, INV_COLS = 10, INV_CELL = 78;
 export const keyOf = it => it.k === 'w' ? 'w:' + it.id : it.id;
 
 // items in the player's chosen order (new items go to the end: hotbar if there's room, else the inventory)
+// Slots are fixed (Minecraft-style): an item you run out of leaves its hotbar slot empty (null) and comes back
+// to the same slot; new items take the first empty hotbar slot, else go to the inventory (which has no gaps).
 export function arrange(items, order) {
-  const m = new Map(items.map(it => [keyOf(it), it])), out = [];
-  for (const k of order || []) if (m.has(k)) { out.push(m.get(k)); m.delete(k); }
-  return out.concat([...m.values()]);
+  const m = new Map(items.map(it => [keyOf(it), it]));
+  const out = (order || []).map(k => { const it = k && m.get(k); if (it) m.delete(k); return it || null; });
+  for (const it of m.values()) { const free = out.findIndex((x, i) => x === null && i < HOTBAR); if (free >= 0) out[free] = it; else out.push(it); }
+  const res = out.slice(0, HOTBAR).concat(out.slice(HOTBAR).filter(Boolean));
+  while (res.length && res[res.length - 1] === null) res.pop();
+  return res;
 }
+// the order to remember: keys of present items, and the reserved key of each empty hotbar slot
+export const orderOf = (items, prev) => items.map((it, i) => it ? keyOf(it) : (i < HOTBAR && prev ? prev[i] ?? null : null));
 
 // inventory grid: storage rows on top, your hotbar row at the bottom. cells[k] = index into the arranged list (-1 empty)
 export function invLayout(n) {

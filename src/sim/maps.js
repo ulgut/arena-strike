@@ -2,7 +2,7 @@
 // same three values builds the identical map, so online play only has to share them.
 import { generateMap, THEMES } from './procgen.js';
 
-export const MAP_SIZES = { large: 480, huge: 640 };
+export const MAP_SIZES = { small: 240, large: 480, huge: 960 };
 export const DEFAULT_SIZE = 'large';
 
 // Theme list for menus (id, name, desc, theme colours). Not a playable map by itself: use getMap().
