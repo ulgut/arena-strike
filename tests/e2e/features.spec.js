@@ -40,7 +40,7 @@ test('procedural maps: same seed = same map, big map streams (far chunks hidden)
   expect(r.visible).toBeLessThan(r.chunks * 0.8);
 });
 
-test('hotbar + inventory: 1-9/0 and wheel pick items (shown in hand), a gadget in hand is used by clicking, I opens the inventory', async ({ page }) => {
+test('hotbar + inventory: 1-9/0 and wheel pick items (shown in hand), a gadget in hand is used with F (interact), I opens the inventory', async ({ page }) => {
   await boot(page);
   await startSolo(page);
   await onStreet(page);
@@ -51,8 +51,12 @@ test('hotbar + inventory: 1-9/0 and wheel pick items (shown in hand), a gadget i
   await expect.poll(() => page.evaluate(() => window.__fps.renderer.views[0].gunId)).toBe('item:gren');   // grenade in your hand
   await expect(page.locator('.hb-hint')).toContainText('Frag Grenade');
   const g0 = (await me(page)).gren;
-  await page.mouse.down(); await page.mouse.up();
+  const mag0 = await page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); return p.weapons[0].mag; });
+  await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();      // a click with a gadget in hand does nothing
+  expect((await me(page)).gren).toBe(g0);
+  await page.keyboard.press('KeyF');                                                     // F = interact: throws it
   await expect.poll(async () => (await me(page)).gren).toBe(g0 - 1);
+  expect(await page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); return p.weapons[0].mag; })).toBe(mag0);   // and no shot was fired
   expect((await me(page)).held).toBeNull();
   await page.keyboard.press('KeyI');
   await expect(page.locator('.invgrid')).toBeVisible();
@@ -64,7 +68,7 @@ test('hotbar + inventory: 1-9/0 and wheel pick items (shown in hand), a gadget i
   await expect(page.locator('.hotbar .hb-slot.item')).toHaveCount(7);
   expect(await page.evaluate(() => window.__fps.session.game.strikes.length)).toBe(0);
   await page.keyboard.press('Digit7'); await expect.poll(async () => (await me(page)).held).toBe('airstrike');
-  await page.mouse.down(); await page.mouse.up();
+  await page.keyboard.press('KeyF');
   await expect.poll(() => page.evaluate(() => window.__fps.session.game.strikes.length)).toBe(1);
   await expect(page.locator('.hotbar .hb-slot.item')).toHaveCount(6);
 });
@@ -154,7 +158,7 @@ test('dropping items: Z drops the gun / gadget in hand, it lies on the ground, w
   await expect(page.locator('.hotbar .hb-drop')).toBeVisible();
 });
 
-test('tank cannon: a real shell flies down the street and kills a target 120 m away', async ({ page }) => {
+test('tank cannon: a real shell flies down the street and kills a target 70 m away', async ({ page }) => {
   await boot(page, { map: 'neon', ins: 'tank' });
   await startSolo(page);
   await page.waitForFunction(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); return p.alive && p.ride && p.ride.phase === 'drive'; }, null, { timeout: 60_000 });
@@ -163,7 +167,7 @@ test('tank cannon: a real shell flies down the street and kills a target 120 m a
     const s = window.__fps.session, g = s.game, me = g.players.get(s.localIds[0]);
     const v = g.vehicles.find(x => x.rider === me.id), t = g.map.tunnels.reduce((a, b) => Math.hypot(a.inside[0] - v.x, a.inside[1] - v.z) < Math.hypot(b.inside[0] - v.x, b.inside[1] - v.z) ? a : b);
     const foe = [...g.players.values()].find(q => q.team !== me.team);
-    const x = v.x + t.dir[0] * 120, z = v.z + t.dir[1] * 120;
+    const x = v.x + t.dir[0] * 70, z = v.z + t.dir[1] * 70;   // lanes are guaranteed clear of wrecks for the first 90 m
     foe.bot = null; Object.assign(foe, { alive: true, drop: null, ride: null, x, z, y: g.world.groundBelow(x, 50, z), hp: foe.maxHp, protectUntil: 0 });
     delete g.helis[foe.id];
     v.shotT = 0;

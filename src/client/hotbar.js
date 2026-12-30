@@ -12,14 +12,14 @@ export const ITEM_INFO = {
   shotgun:   { icon: '💥', short: 'SHOT',  desc: '9 pellets, devastating up close' },
   sniper:    { icon: '🎯', short: 'SNIPE', desc: 'One-shot headshots, aim to scope in' },
   pistol:    { icon: '🔫', short: 'PISTOL', desc: 'Reliable sidearm' },
-  gren:      { icon: '💣', short: 'NADE',  name: 'Frag Grenade',    key: 'G', desc: 'Click to throw · refills over time', verb: 'throw' },
-  cam:       { icon: '📷', short: 'CAM',   name: 'Security Camera', key: 'V', desc: 'Spots enemies on your minimap', verb: 'place' },
-  xray:      { icon: '👁', short: 'X-RAY', name: 'X-ray Vision',    key: 'X', desc: 'See enemies through walls for 6 s', verb: 'activate' },
-  med:       { icon: '➕', short: 'MED',   name: 'Medkit',          key: 'H', desc: 'Heals 60 HP over 2.5 s', verb: 'heal' },
-  uav:       { icon: '🛰', short: 'UAV',   name: 'Recon Drone',     desc: 'Reveals every enemy for 25 s', verb: 'launch' },
-  drone:     { icon: '🤖', short: 'DRONE', name: 'Attack Drone',    desc: 'Hunts enemies for 25 s', verb: 'deploy' },
-  airstrike: { icon: '✈️', short: 'JET',   name: 'Airstrike',       desc: 'A fighter jet bombs the biggest enemy group', verb: 'call in' },
-  nuke:      { icon: '☢️', short: 'NUKE',  name: 'Tactical Nuke',   desc: 'Wipes out every enemy after 10 s', verb: 'launch' },
+  gren:      { icon: '💣', short: 'NADE',  name: 'Frag Grenade',    key: 'G', desc: 'Explodes after 2 s · refills over time', verb: 'throw' , cta: 'THROW' },
+  cam:       { icon: '📷', short: 'CAM',   name: 'Security Camera', key: 'V', desc: 'Spots enemies on your minimap', verb: 'place' , cta: 'PLACE' },
+  xray:      { icon: '👁', short: 'X-RAY', name: 'X-ray Vision',    key: 'X', desc: 'See enemies through walls for 6 s', verb: 'activate' , cta: 'SCAN' },
+  med:       { icon: '➕', short: 'MED',   name: 'Medkit',          key: 'H', desc: 'Heals 60 HP over 2.5 s', verb: 'heal' , cta: 'HEAL' },
+  uav:       { icon: '🛰', short: 'UAV',   name: 'Recon Drone',     desc: 'Reveals every enemy for 25 s', verb: 'launch' , cta: 'LAUNCH' },
+  drone:     { icon: '🤖', short: 'DRONE', name: 'Attack Drone',    desc: 'Hunts enemies for 25 s', verb: 'deploy' , cta: 'DEPLOY' },
+  airstrike: { icon: '✈️', short: 'JET',   name: 'Airstrike',       desc: 'A fighter jet bombs the biggest enemy group', verb: 'call in' , cta: 'CALL IN' },
+  nuke:      { icon: '☢️', short: 'NUKE',  name: 'Tactical Nuke',   desc: 'Wipes out every enemy after 10 s', verb: 'launch' , cta: 'NUKE' },
 };
 export const itemName = id => ITEM_INFO[id].name || (WEAPONS[id] && WEAPONS[id].name) || id;
 

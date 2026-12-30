@@ -7,7 +7,7 @@ import { hotbarItems, arrange, keyOf, invLayout, HOTBAR, INV_COLS, INV_CELL } fr
 export function insertionPref() { const v = localStorage.getItem('fpsg1.ins'); return INSERTIONS.some(i => i.id === v) ? v : 'heli'; }
 
 export const HELP_TOUCH = 'Left side: move (push the stick to the edge to sprint) · right side: drag to look · FIRE (drag on it to aim while shooting) · AIM · JUMP (in the air: parachute) · bottom bar: tap an item to hold it, FIRE uses it · 🎒 inventory · 🗑 drop · 💬 comms. In vehicles: stick drives · FIRE your gun · CANNON / MG · BAIL to jump out.';
-export const HELP = 'In vehicles: W/S drive · A/D steer · click fire · F bail out. On foot: WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift sprint · C/Ctrl crouch · R reload · 1-9 / wheel hotbar · I inventory · Z drop item · Q switch gun · G grenade · V camera · X x-ray · H medkit · hold T commands · hold B emotes · Tab scores';
+export const HELP = 'In vehicles: W/S drive · A/D steer · click fire · F bail out. On foot: WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift sprint · C/Ctrl crouch · R reload · 1-9 / wheel hotbar · I inventory · F use the gadget in hand · Z drop item · Q switch gun · G grenade · V camera · X x-ray · H medkit · hold T commands · hold B emotes · Tab scores';
 
 
 const GAME_KEYS = new Set(['KeyH', 'ControlLeft', 'KeyX', 'KeyG', 'KeyV', 'KeyT', 'KeyB', 'KeyC', 'ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyR', 'KeyQ', 'KeyF', 'KeyE', 'KeyI', 'KeyZ', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Tab',
@@ -230,19 +230,25 @@ export class P1Controller {
       }
       if (I.hbPick != null) { pick(I.hbPick); I.hbPick = null; this.inv = null; }
       if (this.held && !items.some(it => it.id === this.held)) this.held = null;   // used up (e.g. the last airstrike)
-      const fireEdge = (inp.fire && !this.fireWas) || ((this.held || this.inv) && I.tap('Mouse0'));   // latched: a very short click/tap still counts
+      const fireEdge = (inp.fire && !this.fireWas) || (this.inv && I.tap('Mouse0'));   // latched: a very short click/tap still counts
       this.fireWas = inp.fire;
       if (this.inv) {
         inp.fire = false;
         if (fireEdge) { if (hov >= 0) pick(hov); this.inv = null; }
       } else if (this.held) {
+        // a gadget in hand is used with INTERACT, never the fire button: F on desktop (clicks do nothing),
+        // on touch the FIRE button turns into the item's action button (THROW, HEAL, LAUNCH...)
         inp.fire = false; this.ads = false;
-        if (fireEdge) {
+        const touchUse = !!(T && T.held.fire) && !this.tUseWas;
+        if (I.tap('KeyF') || touchUse) {
           const k = this.held;
           if (k === 'gren' || k === 'cam' || k === 'xray' || k === 'med') inp[k] = true; else inp.use = k;
           this.held = null;
+          this.fireLock = true;   // back on your gun, but it won't fire until you let go
         }
       }
+      this.tUseWas = !!(T && T.held.fire);
+      if (this.fireLock) { if (!I.mouse.b0 && !I.k('KeyF') && !(T && T.held.fire)) this.fireLock = false; else inp.fire = false; }
     } else { this.held = null; this.fireWas = false; }
     p._hb = { held: this.held, inv: !!this.inv, hov, order: this.order, cx: this.inv ? this.inv.x : 0, cy: this.inv ? this.inv.y : 0 };
     if (!p.alive) for (let i = 0; i < INSERTIONS.length; i++) if (I.tap('Digit' + (i + 1))) { inp.ins = INSERTIONS[i].id; localStorage.setItem('fpsg1.ins', inp.ins); }

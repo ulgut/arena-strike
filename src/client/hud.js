@@ -319,7 +319,7 @@ export class Hud {
     };
     const held = hb.held && ITEM_INFO[hb.held];
     const touch = document.body.classList.contains('touchmode');
-    const hint = held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · ${touch ? '<b>FIRE</b>' : '<b>click</b>'} to ${held.verb} · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>` : '';
+    const hint = held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · ${touch ? `tap <b>${held.cta}</b>` : '<kbd>F</kbd>'} to ${held.verb} · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>` : '';
     const stored = Math.max(0, items.length - HOTBAR);
     let row = '';
     for (let k = 0; k < HOTBAR; k++) row += slot(k, false, (k + 1) % 10);

@@ -53,6 +53,17 @@ export class TouchControls {
 
   // vehicle buttons appear only while you drive: BAIL always, the vehicle gun on tank (CANNON) / jeep (MG);
   // on the boat the normal FIRE button fires its machine gun
+  // with a gadget selected, the FIRE button becomes that item's action button (icon + THROW / HEAL / LAUNCH ...)
+  setInteract(icon, label) {
+    const key = icon ? icon + label : '';
+    if (key === this.interactKey) return;
+    this.interactKey = key;
+    const b = this.root.querySelector('[data-b="fire"]');
+    if (!this.fireHTML) this.fireHTML = b.innerHTML;
+    b.classList.toggle('interact', !!icon);
+    b.innerHTML = icon ? `<span>${icon}</span><i>${label}</i>` : this.fireHTML;
+  }
+
   setVehicle(kind) {
     if (kind === this.vkind) return;
     this.vkind = kind;

@@ -37,7 +37,9 @@ test('mobile landscape: touch controls move, look, fire, pull the parachute and 
   const gren0 = await page.evaluate(() => { const s = window.__fps.session; return s.game.players.get(s.localIds[0]).gren; });
   await touch('touchStart', [{ x: slot.x + slot.width / 2, y: slot.y + slot.height / 2, id: 4 }]); await touch('touchEnd', []);
   await expect.poll(() => page.evaluate(() => { const s = window.__fps.session; const p = s.game.players.get(s.localIds[0]); return p._hb && p._hb.held; })).toBe('gren');
+  await expect(page.locator('.tbtn[data-b="fire"]')).toContainText('THROW');           // FIRE became the grenade's action button
   await touch('touchStart', [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 5 }]); await page.waitForTimeout(150); await touch('touchEnd', []);
+  await expect(page.locator('.tbtn[data-b="fire"]')).toContainText('FIRE');
   await expect.poll(() => page.evaluate(() => { const s = window.__fps.session; return s.game.players.get(s.localIds[0]).gren; })).toBe(gren0 - 1);
   await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
   await page.waitForTimeout(300);

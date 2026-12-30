@@ -1,5 +1,5 @@
 // App entry: menus, sessions (solo / online), main loop, event → effects/HUD/audio.
-import { itemName } from './client/hotbar.js';
+import { itemName, ITEM_INFO } from './client/hotbar.js';
 import { Renderer } from './client/render.js';
 import { Input, P1Controller, HELP, HELP_TOUCH, latch, insertionPref } from './client/input.js';
 import { INSERTIONS } from './sim/vehicles.js';
@@ -112,6 +112,8 @@ function loop(t) {
     if (input.touch.active) {
       const me = st.players.get(session.localIds[0]);
       input.touch.setVehicle(me && me.ride && me.ride.phase === 'drive' ? me.ride.kind : null);
+      const held = me && me.alive && me._hb && me._hb.held ? ITEM_INFO[me._hb.held] : null;
+      input.touch.setInteract(held && held.icon, held && held.cta);
       // let taps reach the death-screen insertion picker / the comms wheel underneath
       input.touch.root.style.pointerEvents = (me && !me.alive) || input.touch.wheel ? 'none' : '';
     }
