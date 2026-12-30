@@ -3,20 +3,21 @@
 // camera, comms + emote wheels, and bail-out while driving.
 export const hasTouch = () => matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
-// Main buttons (right side). Gadgets live in a tray behind the 🎒 button to keep the screen clean.
+// Main buttons: a compact cluster in the bottom-right corner (px from the edges, so it never drifts into the middle
+// of narrow phones). Items/gadgets are on the hotbar (bottom centre); comms + emotes sit behind the 💬 button.
 const BTN = [
-  // id, icon, label, right%, bottom%, size(px)
-  ['fire', '🔫', 'FIRE', 7, 22, 78],
-  ['aim', '🎯', 'AIM', 20, 10, 50],
-  ['jump', '⤒', 'JUMP', 6, 6, 50],
-  ['crouch', '⤓', 'CROUCH', 20, 30, 40],
-  ['reload', '⟳', 'RELOAD', 30, 8, 40],
-  ['swap', '⇄', 'SWAP', 30, 22, 40],
-  ['bag', '🎒', 'GADGETS', 6, 44, 44],
-  ['bail', '⏏', 'BAIL', 20, 46, 50],
-  ['vfire', '💥', 'MOUNT', 20, 12, 56],
+  // id, icon, label, right px, bottom px, size px
+  ['fire', '🔫', 'FIRE', 16, 62, 70],
+  ['jump', '⤒', 'JUMP', 20, 8, 46],
+  ['aim', '🎯', 'AIM', 92, 10, 44],
+  ['crouch', '⤓', 'CROUCH', 96, 68, 38],
+  ['reload', '⟳', 'RELOAD', 148, 12, 36],
+  ['swap', '⇄', 'SWAP', 150, 60, 36],
+  ['bag', '💬', 'COMMS', 26, 144, 34],
+  ['bail', '⏏', 'BAIL', 92, 118, 46],
+  ['vfire', '💥', 'MOUNT', 90, 8, 52],
 ];
-const TRAY = [['gren', '💣', 'Grenade'], ['cam', '📷', 'Camera'], ['xray', '👁', 'X-ray'], ['med', '➕', 'Medkit'], ['cmd', '📢', 'Commands'], ['emote', '😀', 'Emotes']];
+const TRAY = [['cmd', '📢', 'Commands'], ['emote', '😀', 'Emotes']];
 
 export class TouchControls {
   constructor(root) {
@@ -29,7 +30,7 @@ export class TouchControls {
     this.wheel = null; this.wheelPick = null;
     this.active = false;
     root.innerHTML = `<div class="tstick"><div class="tsprint">SPRINT</div><div class="tknob"></div><div class="thint">move · push to edge to sprint</div></div>` +
-      BTN.map(([id, icon, label, x, y, sz]) => `<div class="tbtn" data-b="${id}" style="right:${x}%;bottom:${y}%;width:${sz}px;height:${sz}px;font-size:${Math.round(sz * 0.38)}px"><span>${icon}</span><i>${label}</i></div>`).join('') +
+      BTN.map(([id, icon, label, x, y, sz]) => `<div class="tbtn" data-b="${id}" style="right:calc(${x}px + env(safe-area-inset-right));bottom:${y}px;width:${sz}px;height:${sz}px;font-size:${Math.round(sz * 0.38)}px"><span>${icon}</span><i>${label}</i></div>`).join('') +
       `<div class="ttray hidden">${TRAY.map(([id, icon, label]) => `<div class="tbtn titem" data-b="${id}"><span>${icon}</span><i>${label}</i></div>`).join('')}</div>`;
     this.tray = root.querySelector('.ttray');
     this.stick = root.querySelector('.tstick'); this.knob = root.querySelector('.tknob');

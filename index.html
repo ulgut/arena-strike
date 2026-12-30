@@ -81,7 +81,7 @@
     <!-- ONLINE -->
     <section id="scr-online" class="panel hidden">
       <h2>Online — one player per computer</h2>
-      <p class="sub">Direct peer-to-peer WebRTC, no servers. The host's computer runs the match + bots and relays to everyone.
+      <p class="sub long">Direct peer-to-peer WebRTC, no servers. The host's computer runs the match + bots and relays to everyone.
         Works on the same Wi-Fi or across town. The host sends an invite link, the friend sends back a reply link (iMessage, AirDrop, Discord…). Clicking a link does the rest.</p>
       <div class="grid2">
         <div class="card-box">
@@ -133,7 +133,7 @@
     <!-- CONTROLS -->
     <section id="scr-controls" class="panel hidden">
       <h2>Controls</h2>
-      <div class="grid2">
+      <div class="grid2 kb-only">
         <div class="card-box"><h3>Keyboard + mouse / trackpad</h3>
           <table class="keys">
             <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td></tr>
@@ -153,13 +153,16 @@
             <tr><td>Pause / menu</td><td><kbd>Esc</kbd></td></tr>
           </table></div>
       </div>
+      <div class="card-box touch-only"><h3>Touch</h3><p class="fine">Left side: move (push the stick to the edge to sprint) · right side: drag to look · <b>FIRE</b> (drag on it to aim while shooting) · <b>AIM</b> · <b>JUMP</b> (in the air: parachute) · <b>CROUCH</b> · <b>RELOAD</b> · <b>SWAP</b> · bottom bar: tap an item to hold it, FIRE uses it · 🎒 inventory · 🗑 drop · 💬 comms &amp; emotes</p></div>
+      <div class="settings-grid">
       <div class="field"><span>Graphics quality</span><div class="seg" id="seg-quality"><button data-v="auto">Auto (adaptive)</button><button data-v="high">High</button><button data-v="medium">Medium</button><button data-v="low">Low (fastest)</button></div></div>
-      <div class="field"><span>Aim style</span><div class="seg" id="seg-aim"><button data-v="hold">Hold to aim (default)</button><button data-v="toggle">Toggle</button><button data-v="trackpad">Trackpad (tap to aim, any click fires)</button></div></div>
+      <div class="field kb-only"><span>Aim style</span><div class="seg" id="seg-aim"><button data-v="hold">Hold to aim (default)</button><button data-v="toggle">Toggle</button><button data-v="trackpad">Trackpad (tap to aim, any click fires)</button></div></div>
       <div class="field"><span>Mouse sensitivity</span><input type="range" id="sens" min="0.2" max="3" step="0.05"></div>
       <div class="field"><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.05"></div>
       <h3>Network (online play)</h3>
-      <label class="check"><input type="checkbox" id="net-stun"> Use public STUN (needed to connect across different networks; only reveals your public address, never game data)</label>
+      <label class="check"><input type="checkbox" id="net-stun"> Use public STUN <small class="fine">(needed across different networks; only reveals your public address)</small></label>
       <div class="field"><span>Graphics backend</span><div class="seg" id="seg-gpu"><button data-v="webgpu">WebGPU</button><button data-v="webgl">WebGL2</button></div></div>
+      </div>
       <div class="row"><button data-go="main">← Back</button></div>
     </section>
 

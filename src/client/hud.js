@@ -262,8 +262,8 @@ export class Hud {
         : `<span class="cinetitle">${ico} ${rk.toUpperCase()} INSERTION</span><br>rolling to the front · you take the wheel in ${Math.ceil(left)}s`);
       v.el.classList.toggle('cine', !!(p.alive && (p.drop === 'heli' || p.drop === 'exit' || (p.ride && p.ride.phase === 'auto'))));
       v.prot.classList.toggle('hidden', !(p.alive && p.protectUntil > state.time) || sk > 0);
-      // death overlay
-      if (!p.alive) {
+      // death overlay (only after you've actually died: before your first spawn you're just "not alive yet")
+      if (!p.alive && (p.deaths > 0 || p.killedBy)) {
         const killer = p.killedBy && state.players.get(p.killedBy);
         const t = Math.max(0, (p.respawnAt ?? state.time) - state.time);
         const pref = localStorage.getItem('fpsg1.ins') || 'heli';
