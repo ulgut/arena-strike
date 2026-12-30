@@ -20,7 +20,11 @@ test('streak tech: recon UAV, attack drone, airstrike, then a nuke ends the matc
     const s = window.__fps.session; streakReward(s.game, s.game.players.get(s.localIds[0]), 'nuke');
   });
   await expect(page.locator('#nukebar')).toBeVisible();
-  await expect(page.locator('#scr-end')).toBeVisible({ timeout: 40_000 });
+  // the win plays the extraction cinematic first: wait for its Skip button, skip it (Enter), then the end screen
+  await expect.poll(() => page.evaluate(() => window.__fps.session.game.over), { timeout: 40_000 }).toBe(true);
+  await expect(page.locator('.vic-skip')).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#scr-end')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('#end-title')).toContainText('wins');
   const board = await page.evaluate(() => JSON.parse(localStorage.getItem('fpsg1.leaderboard') || '{}'));
   expect(board.Tester.games).toBe(1);

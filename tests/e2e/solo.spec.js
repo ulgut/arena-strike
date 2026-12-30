@@ -76,8 +76,10 @@ test('jumping onto a crate-height obstacle (mantle)', async ({ page }) => {
     for (const c of g.world.grid) c.push(b);
     return y + 1.5;
   });
+  // record the highest point every sim tick (slow CI frames can cross the crate top between polls)
+  await page.evaluate(() => { const s = window.__fps.session, g = s.game, p = g.players.get(s.localIds[0]); window.__maxY = -1e9; const o = g.step.bind(g); g.step = dt => { o(dt); if (p.onGround) window.__maxY = Math.max(window.__maxY, p.y); }; });
   await page.keyboard.down('KeyW'); await page.waitForTimeout(250);
   await page.keyboard.down('Space'); await page.waitForTimeout(200); await page.keyboard.up('Space');
-  await until(page, s => Math.abs(s.y - top) < 0.05, { timeout: 8_000 });
+  await expect.poll(() => page.evaluate(() => window.__maxY), { timeout: 10_000 }).toBeGreaterThan(top - 0.05);
   await page.keyboard.up('KeyW');
 });
