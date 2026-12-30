@@ -158,7 +158,8 @@ test('dropping items: Z drops the gun / gadget in hand, it lies on the ground, w
   // a dropped gun has finite ammo: the magazine + 2 spare magazines (no more unlimited reloads)
   const rifle = await page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); const w = p.weapons.find(x => x.id === 'rifle'); return { mag: w.mag, reserve: w.reserve }; });
   expect(rifle).toEqual({ mag: 30, reserve: 60 });
-  await page.keyboard.press('Digit2');
+  const slot = await page.evaluate(() => { const s = window.__fps.session, p = s.game.players.get(s.localIds[0]); return p._hb.order.indexOf('w:rifle') + 1; });   // a re-picked gun goes to the end of your bar
+  await page.keyboard.press('Digit' + (slot % 10));
   await expect(page.locator('.ammo')).toContainText('/60');
   await expect(page.locator('.hotbar .hb-drop')).toBeVisible();
 });
