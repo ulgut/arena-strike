@@ -56,7 +56,8 @@ export function useGadget(g, p, kind, dir, origin) {
     return true;
   }
   if (kind === 'med') {
-    if ((p.medkits || 0) <= 0 || p.hp >= p.maxHp || now < (p.healUntil || 0)) return false;
+    // full health as the HUD shows it (regen leaves fractions: 99.7 is displayed as 100) -> nothing to heal
+    if ((p.medkits || 0) <= 0 || Math.ceil(p.hp) >= p.maxHp || now < (p.healUntil || 0)) return false;
     p.medkits--; p.healUntil = now + MEDKIT_TIME; p.healRate = MEDKIT_HEAL / MEDKIT_TIME;
     g.events.push({ type: 'medkit', id: p.id });
     return true;

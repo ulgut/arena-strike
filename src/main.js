@@ -113,7 +113,7 @@ function loop(t) {
       const me = st.players.get(session.localIds[0]);
       input.touch.setVehicle(me && me.ride && me.ride.phase === 'drive' ? me.ride.kind : null);
       const held = me && me.alive && me._hb && me._hb.held ? ITEM_INFO[me._hb.held] : null;
-      input.touch.setInteract(held && held.icon, held && held.cta);
+      input.touch.setInteract(held && held.icon, held && (me._hb.held === 'med' && Math.ceil(me.hp) >= me.maxHp ? 'FULL HP' : held.cta));
       // let taps reach the death-screen insertion picker / the comms wheel underneath
       input.touch.root.style.pointerEvents = (me && !me.alive) || input.touch.wheel ? 'none' : '';
     }

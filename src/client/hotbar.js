@@ -21,6 +21,7 @@ export const ITEM_INFO = {
   airstrike: { icon: '✈️', short: 'JET',   name: 'Airstrike',       desc: 'A fighter jet bombs the biggest enemy group', verb: 'call in' , cta: 'CALL IN' },
   nuke:      { icon: '☢️', short: 'NUKE',  name: 'Tactical Nuke',   desc: 'Wipes out every enemy after 10 s', verb: 'launch' , cta: 'NUKE' },
 };
+export const fullHealth = p => Math.ceil(p.hp) >= p.maxHp;
 export const itemName = id => ITEM_INFO[id].name || (WEAPONS[id] && WEAPONS[id].name) || id;
 
 export function hotbarItems(p) {
@@ -39,7 +40,7 @@ export function itemStatus(p, it, now) {
     case 'gren': return { txt: `${p.gren ?? 0}/${p.grenMax || GREN_MAX}`, ready: (p.gren ?? 0) > 0 };
     case 'cam': return cd(p.camCd) > 0 ? { txt: Math.ceil(cd(p.camCd)) + 's', ready: false } : { txt: '', ready: true };
     case 'xray': return p.xrayUntil > now ? { txt: 'ON', ready: false } : cd(p.xrayCd) > 0 ? { txt: Math.ceil(cd(p.xrayCd)) + 's', ready: false } : { txt: '', ready: true };
-    case 'med': return { txt: `${p.medkits || 0}/${MEDKIT_MAX}`, ready: (p.medkits || 0) > 0 && !(p.healUntil > now) };
+    case 'med': return { txt: `${p.medkits || 0}/${MEDKIT_MAX}`, ready: (p.medkits || 0) > 0 && !(p.healUntil > now) && Math.ceil(p.hp) < p.maxHp };
   }
   return { txt: '', ready: true };
 }

@@ -3,7 +3,7 @@ import { TEAMS, STREAK_REWARDS, COMMANDS, EMOTES } from '../sim/constants.js';
 import { KILL_NAMES, GREN_MAX } from '../sim/gadgets.js';
 import { INSERTIONS } from '../sim/vehicles.js';
 import { WEAPONS } from '../sim/weapons.js';
-import { hotbarItems, itemStatus, ITEM_INFO, itemName, arrange, invLayout, HOTBAR, INV_COLS, INV_CELL } from './hotbar.js';
+import { hotbarItems, itemStatus, ITEM_INFO, itemName, fullHealth, arrange, invLayout, HOTBAR, INV_COLS, INV_CELL } from './hotbar.js';
 import { wid } from './render.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -319,7 +319,8 @@ export class Hud {
     };
     const held = hb.held && ITEM_INFO[hb.held];
     const touch = document.body.classList.contains('touchmode');
-    const hint = held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · ${touch ? `tap <b>${held.cta}</b>` : '<kbd>F</kbd>'} to ${held.verb} · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>` : '';
+    const hint = held && hb.held === 'med' && fullHealth(p) ? `<div class="hb-hint">${held.icon} <b>Medkit</b> in hand · <span class="full">you're at full health</span> · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>`
+      : held ? `<div class="hb-hint">${held.icon} <b>${itemName(hb.held)}</b> in hand · ${touch ? `tap <b>${held.cta}</b>` : '<kbd>F</kbd>'} to ${held.verb} · ${touch ? '<b>SWAP</b>' : '<kbd>Q</kbd>'} back to your gun</div>` : '';
     const stored = Math.max(0, items.length - HOTBAR);
     let row = '';
     for (let k = 0; k < HOTBAR; k++) row += slot(k, false, (k + 1) % 10);

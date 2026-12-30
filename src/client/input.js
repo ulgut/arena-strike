@@ -240,7 +240,8 @@ export class P1Controller {
         // on touch the FIRE button turns into the item's action button (THROW, HEAL, LAUNCH...)
         inp.fire = false; this.ads = false;
         const touchUse = !!(T && T.held.fire) && !this.tUseWas;
-        if (I.tap('KeyF') || touchUse) {
+        const wasted = this.held === 'med' && (Math.ceil(p.hp) >= p.maxHp || !(p.medkits > 0));   // nothing to heal: keep it in hand
+        if ((I.tap('KeyF') || touchUse) && !wasted) {
           const k = this.held;
           if (k === 'gren' || k === 'cam' || k === 'xray' || k === 'med') inp[k] = true; else inp.use = k;
           this.held = null;
