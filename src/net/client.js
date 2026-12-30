@@ -156,7 +156,7 @@ export class ClientSession {
           if (e.id === this.myId && e.kind === 'weapon') {
             const has = me.weapons.findIndex(w => w.id === e.w);
             if (has >= 0) { const w = me.weapons[has]; w.mag = WEAPONS[e.w].mag; if (w.reserve != null) w.reserve = Math.max(w.reserve, e.res ?? 0); }
-            else { me.weapons[0] = { ...makeWeaponState(e.w, !me.psg), ...(e.res != null ? { reserve: e.res } : {}) }; me.cur = 0; me.swapUntil = this.time + 0.3; }
+            else { me.weapons.push({ ...makeWeaponState(e.w, !me.psg), ...(e.res != null ? { reserve: e.res } : {}) }); me.cur = me.weapons.length - 1; me.swapUntil = this.time + 0.3; }
           }
           break;
         case 'drive': if (e.id === this.myId && me.ride) { me.ride.phase = 'drive'; me.ride.until = e.until; me.vehicle = { kind: e.kind, x: e.x, y: e.y, z: e.z, yaw: e.yaw, speed: 0 }; } break;

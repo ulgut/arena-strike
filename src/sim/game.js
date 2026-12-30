@@ -535,7 +535,7 @@ export class Game {
             if (w.reserve == null) { if (w.mag >= WEAPONS[it].mag) continue; w.mag = WEAPONS[it].mag; }
             else w.reserve += (pk.mag || 0) + (pk.res || 0);
           }
-          else if (p.weapons.length < (p.psg ? ALL_GUNS.length : 2)) { if (p.ctrl !== 'remote') p.weapons.push({ ...makeWeaponState(it), mag: pk.mag ?? WEAPONS[it].mag, reserve: pk.res ?? WEAPONS[it].mag * DROP_MAGS }); }
+          else if (p.weapons.length < (p.isBot ? 2 : ALL_GUNS.length)) { if (p.ctrl !== 'remote') p.weapons.push({ ...makeWeaponState(it), mag: pk.mag ?? WEAPONS[it].mag, reserve: pk.res ?? WEAPONS[it].mag * DROP_MAGS }); }
           else continue;                                          // gun slots full: drop one first (Z)
         } else if (it === 'gren') { if ((p.gren || 0) >= (p.grenMax || GREN_MAX)) continue; p.gren = (p.gren || 0) + 1; }
         else if (it === 'med') { if ((p.medkits || 0) >= MEDKIT_MAX) continue; p.medkits = (p.medkits || 0) + 1; }
@@ -561,8 +561,9 @@ export class Game {
           if (w.mag >= max && (w.reserve == null || w.reserve >= full)) continue;
           w.mag = max; if (w.reserve != null) w.reserve = Math.max(w.reserve, full);
         } else if (p.ctrl !== 'remote') {
-          p.weapons[0] = makeWeaponState(pk.w, !p.isBot && !p.psg);   // picked-up guns have finite ammo
-          p.cur = 0;
+          // a new kind of gun goes into a free slot (you can carry one of each); bots carry two and swap their primary
+          const ws = makeWeaponState(pk.w, !p.isBot && !p.psg);   // picked-up guns have finite ammo
+          if (p.isBot) { p.weapons[0] = ws; p.cur = 0; } else { p.weapons.push(ws); p.cur = p.weapons.length - 1; }
           p.swapUntil = this.time + 0.3;
         }
       }
@@ -598,7 +599,7 @@ export class Game {
     if (s.w && WEAPONS[s.w]) {
       if (p.weapons[p.cur].id !== s.w) {
         const idx = p.weapons.findIndex(w => w.id === s.w);
-        if (idx >= 0) p.cur = idx; else { p.weapons[0] = makeWeaponState(s.w); p.cur = 0; }
+        if (idx >= 0) p.cur = idx; else if (p.weapons.length < ALL_GUNS.length) { p.weapons.push(makeWeaponState(s.w)); p.cur = p.weapons.length - 1; } else { p.weapons[0] = makeWeaponState(s.w); p.cur = 0; }
       }
     }
   }
