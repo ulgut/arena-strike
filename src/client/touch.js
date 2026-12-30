@@ -51,7 +51,16 @@ export class TouchControls {
 
   setActive(on) { this.active = on; this.root.classList.toggle('hidden', !on); document.body.classList.toggle('touchmode', on); }
 
-  setVehicle(inVehicle) { this.root.classList.toggle('invehicle', !!inVehicle); }
+  // vehicle buttons appear only while you drive: BAIL always, the vehicle gun on tank (CANNON) / jeep (MG);
+  // on the boat the normal FIRE button fires its machine gun
+  setVehicle(kind) {
+    if (kind === this.vkind) return;
+    this.vkind = kind;
+    this.root.classList.toggle('invehicle', !!kind);
+    this.root.classList.toggle('inboat', kind === 'boat');
+    const vb = this.root.querySelector('[data-b="vfire"]');
+    if (vb && kind) { vb.querySelector('span').textContent = kind === 'tank' ? '💥' : '🔫'; vb.querySelector('i').textContent = kind === 'tank' ? 'CANNON' : 'MG'; }
+  }
 
   start(e) {
     e.preventDefault();

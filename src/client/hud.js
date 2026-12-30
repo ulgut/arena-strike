@@ -193,6 +193,7 @@ export class Hud {
       `<div class="target">${state.killTarget ? 'First to ' + state.killTarget : 'Most kills wins'}</div>`;
     if (html !== this._sb) { this.scorebar.innerHTML = html; this._sb = html; }
 
+    const touch = document.body.classList.contains('touchmode');   // wording: on-screen buttons vs keys
     for (const v of this.views) {
       const p = state.players.get(v.pid);
       if (!p) continue;
@@ -252,13 +253,15 @@ export class Hud {
       set(v, 'dropbar', v.dropbar,
         dp === 'heli' ? `🚁 <b>IN THE HELICOPTER</b> · ramp opens in <b>${Math.max(0, (p.dropAt ?? state.time) - state.time).toFixed(1)}s</b>` :
         dp === 'exit' ? '<b class="go">GO! GO! GO!</b>' :
-        dp === 'free' ? `🪂 SKYDIVING · <b>${Math.round(p.agl ?? 0)} m</b><br><span class="big">Press <kbd>SPACE</kbd> to pull your parachute</span>` :
-        dp === 'chute' ? `⬇ ${Math.round(p.agl ?? 0)} m · steer with WASD · you can shoot` : '');
+        dp === 'free' ? `🪂 SKYDIVING · <b>${Math.round(p.agl ?? 0)} m</b><br><span class="big">${touch ? 'Tap <b>JUMP</b>' : 'Press <kbd>SPACE</kbd>'} to pull your parachute</span>` :
+        dp === 'chute' ? `⬇ ${Math.round(p.agl ?? 0)} m · steer with ${touch ? 'the stick' : 'WASD'} · you can shoot` : '');
       const rk = p.alive && p.ride ? p.ride.kind : null;
       const ico = rk ? INSERTIONS.find(i => i.id === rk).icon : '';
       const left = p.ride ? Math.max(0, (p.ride.until ?? state.time) - state.time) : 0;
       set(v, 'ridebar', v.ridebar, !rk ? '' : p.ride.phase === 'drive'
-        ? `${ico} <b>YOU'RE DRIVING THE ${rk.toUpperCase()}</b> · <b>${Math.ceil(left)}s</b><br><kbd>W</kbd><kbd>S</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> steer · ${rk === 'boat' ? 'click: machine gun' : `click: your gun · <kbd>Space</kbd> ${rk === 'tank' ? 'cannon' : 'mounted MG'}`} · <kbd>F</kbd> bail out · ram enemies!`
+        ? `${ico} <b>YOU'RE DRIVING THE ${rk.toUpperCase()}</b> · <b>${Math.ceil(left)}s</b><br>${touch
+          ? `stick: drive + steer · ${rk === 'boat' ? '<b>FIRE</b>: machine gun' : `<b>FIRE</b>: your gun · <b>${rk === 'tank' ? 'CANNON' : 'MG'}</b>: ${rk === 'tank' ? 'tank cannon' : 'mounted MG'}`} · <b>BAIL</b>: jump out · ram enemies!`
+          : `<kbd>W</kbd><kbd>S</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> steer · ${rk === 'boat' ? 'click: machine gun' : `click: your gun · <kbd>Space</kbd> ${rk === 'tank' ? 'cannon' : 'mounted MG'}`} · <kbd>F</kbd> bail out · ram enemies!`}`
         : `<span class="cinetitle">${ico} ${rk.toUpperCase()} INSERTION</span><br>rolling to the front · you take the wheel in ${Math.ceil(left)}s`);
       v.el.classList.toggle('cine', !!(p.alive && (p.drop === 'heli' || p.drop === 'exit' || (p.ride && p.ride.phase === 'auto'))));
       v.prot.classList.toggle('hidden', !(p.alive && p.protectUntil > state.time) || sk > 0);
@@ -267,7 +270,7 @@ export class Hud {
         const killer = p.killedBy && state.players.get(p.killedBy);
         const t = Math.max(0, (p.respawnAt ?? state.time) - state.time);
         const pref = localStorage.getItem('fpsg1.ins') || 'heli';
-        const picker = `<div class="insrow">${INSERTIONS.map((it, i) => `<div class="ins ${it.id === pref ? 'on' : ''}" data-ins="${it.id}"><kbd>${i + 1}</kbd> ${it.icon} ${it.label}<small>${it.desc}</small></div>`).join('')}</div>`;
+        const picker = `<div class="insrow">${INSERTIONS.map((it, i) => `<div class="ins ${it.id === pref ? 'on' : ''}" data-ins="${it.id}">${touch ? '' : `<kbd>${i + 1}</kbd> `}${it.icon} ${it.label}<small>${it.desc}</small></div>`).join('')}</div>`;
         set(v, 'death', v.death, `<div class="big">ELIMINATED</div>${killer ? `<div>by <span style="color:${TEAMS[killer.team].css}">${esc(killer.name)}</span></div>` : ''}<div class="rs">${state.over ? '' : 'Redeploying in ' + t.toFixed(1)}</div>${state.over ? '' : picker}`);
         v.death.classList.remove('hidden');
       } else v.death.classList.add('hidden');
@@ -327,8 +330,8 @@ export class Hud {
     if (hb.inv) {
       const L = invLayout(items.length), hovIt = items[hb.hov];
       const cells = L.cells.map((idx, c) => (c === L.cells.length - HOTBAR ? '<div class="inv-sep"></div>' : '') + slot(idx, true, c >= L.cells.length - HOTBAR ? (c - (L.cells.length - HOTBAR) + 1) % 10 : null)).join('');
-      const info = hovIt ? `<b>${ITEM_INFO[hovIt.id].icon} ${itemName(hovIt.id)}</b> · ${ITEM_INFO[hovIt.id].desc}${hb.hov >= HOTBAR ? ' · <i>click: swap into your selected hotbar slot</i>' : ' · <i>click: hold it</i>'}` : '<span class="fine">hover an item</span>';
-      set(v, 'invgrid', v.invgrid, `<div class="inv-title">INVENTORY <small>move the mouse, click to take · <kbd>Z</kbd> drop · <kbd>I</kbd> close</small></div>
+      const info = hovIt ? `<b>${ITEM_INFO[hovIt.id].icon} ${itemName(hovIt.id)}</b> · ${ITEM_INFO[hovIt.id].desc}${hb.hov >= HOTBAR ? ` · <i>${touch ? 'tap' : 'click'}: swap into your selected hotbar slot</i>` : ` · <i>${touch ? 'tap' : 'click'}: hold it</i>`}` : '<span class="fine">hover an item</span>';
+      set(v, 'invgrid', v.invgrid, `<div class="inv-title">INVENTORY <small>${touch ? 'tap an item to hold it · 🗑 drop · 🎒 close' : 'move the mouse, click to take · <kbd>Z</kbd> drop · <kbd>I</kbd> close'}</small></div>
         <div class="inv-cells" style="grid-template-columns: repeat(${INV_COLS}, ${INV_CELL - 6}px)">${cells}</div><div class="inv-info">${info}</div>`);
     }
   }

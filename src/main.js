@@ -1,7 +1,7 @@
 // App entry: menus, sessions (solo / online), main loop, event → effects/HUD/audio.
 import { itemName } from './client/hotbar.js';
 import { Renderer } from './client/render.js';
-import { Input, P1Controller, HELP, latch, insertionPref } from './client/input.js';
+import { Input, P1Controller, HELP, HELP_TOUCH, latch, insertionPref } from './client/input.js';
 import { INSERTIONS } from './sim/vehicles.js';
 import { Victory } from './client/victory.js';
 import { TouchControls, hasTouch, setupOrientation, goFullscreenLandscape } from './client/touch.js';
@@ -111,7 +111,7 @@ function loop(t) {
     hud.updateGlobal(st);
     if (input.touch.active) {
       const me = st.players.get(session.localIds[0]);
-      input.touch.setVehicle(me && me.ride && me.ride.phase === 'drive');
+      input.touch.setVehicle(me && me.ride && me.ride.phase === 'drive' ? me.ride.kind : null);
       // let taps reach the death-screen insertion picker / the comms wheel underneath
       input.touch.root.style.pointerEvents = (me && !me.alive) || input.touch.wheel ? 'none' : '';
     }
@@ -167,7 +167,7 @@ function startSession(s) {
   initAudio();
   input.touch.setActive(hasTouch());
   if (s.pausable) pause(true, true);
-  else { showPauseOverlay(); $('#ctp-title').textContent = 'Match started!'; $('#ctp-resume').textContent = 'Click to play'; $('#ctp-help').innerHTML = s.helpText || ''; }
+  else { showPauseOverlay(); $('#ctp-title').textContent = 'Match started!'; $('#ctp-resume').textContent = hasTouch() ? 'Tap to play' : 'Click to play'; $('#ctp-help').innerHTML = hasTouch() ? HELP_TOUCH : (s.helpText || ''); }
 }
 
 function endSession(toScreen = 'main') {
@@ -205,9 +205,9 @@ function pause(on, first = false) {
   session.paused = on;
   $('#clicktoplay').classList.toggle('hidden', !on);
   $('#ctp-title').textContent = first ? 'Ready?' : 'Paused';
-  $('#ctp-help').innerHTML = session.helpText || '';
+  $('#ctp-help').innerHTML = hasTouch() ? HELP_TOUCH : (session.helpText || '');
   $('#ctp-invite-box').classList.add('hidden');
-  $('#ctp-resume').textContent = first ? 'Click to play' : 'Resume';
+  $('#ctp-resume').textContent = first ? (hasTouch() ? 'Tap to play' : 'Click to play') : 'Resume';
 }
 
 function showPauseOverlay() {
@@ -291,7 +291,7 @@ function handleEvents(evs, st, sess) {
         break;
       }
       case 'power':
-        if (sess.isLocal(ev.id)) { hud.message(ev.id, `<span style="color:#ffd27a">${ev.streak} KILL STREAK</span><small>${ev.stored ? ev.label.replace(/ (ONLINE|DEPLOYED|INBOUND|INCOMING)$/, '') + ' added to your hotbar · select it and click to use' : ev.label}</small>`, 3.5); sfx('power'); }
+        if (sess.isLocal(ev.id)) { hud.message(ev.id, `<span style="color:#ffd27a">${ev.streak} KILL STREAK</span><small>${ev.stored ? ev.label.replace(/ (ONLINE|DEPLOYED|INBOUND|INCOMING)$/, '') + (hasTouch() ? ' added to your bar · tap it, then FIRE' : ' added to your hotbar · select it and click to use') : ev.label}</small>`, 3.5); sfx('power'); }
         break;
       case 'used':
         if (sess.isLocal(ev.id) && ev.kind !== 'airstrike' && ev.kind !== 'nuke') { hud.message(ev.id, `<span style="color:#ffd27a">${ev.kind === 'uav' ? '🛰 RECON DRONE ONLINE' : '🤖 ATTACK DRONE DEPLOYED'}</span>`, 2.5); sfx('power'); }

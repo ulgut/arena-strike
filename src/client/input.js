@@ -6,6 +6,7 @@ import { hotbarItems, arrange, keyOf, invLayout, HOTBAR, INV_COLS, INV_CELL } fr
 
 export function insertionPref() { const v = localStorage.getItem('fpsg1.ins'); return INSERTIONS.some(i => i.id === v) ? v : 'heli'; }
 
+export const HELP_TOUCH = 'Left side: move (push the stick to the edge to sprint) · right side: drag to look · FIRE (drag on it to aim while shooting) · AIM · JUMP (in the air: parachute) · bottom bar: tap an item to hold it, FIRE uses it · 🎒 inventory · 🗑 drop · 💬 comms. In vehicles: stick drives · FIRE your gun · CANNON / MG · BAIL to jump out.';
 export const HELP = 'In vehicles: W/S drive · A/D steer · click fire · F bail out. On foot: WASD move · mouse/trackpad aim · click fire · hold right-click / E to aim · Space jump · Shift sprint · C/Ctrl crouch · R reload · 1-9 / wheel hotbar · I inventory · Z drop item · Q switch gun · G grenade · V camera · X x-ray · H medkit · hold T commands · hold B emotes · Tab scores';
 
 

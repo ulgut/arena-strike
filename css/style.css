@@ -89,7 +89,9 @@ table.lb th { color: #9aa5b5; font-weight: 600; font-size: 13px; }
 .hitm { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -52%); font-size: 30px; color: #fff; opacity: 0; transition: opacity .05s; }
 .hitm.head { color: #ff4040; font-size: 38px; }
 .dmgind { position: absolute; left: 50%; top: 50%; }
-.dmgind .arc { position: absolute; left: -60px; top: -60px; width: 120px; height: 120px; border-radius: 50%; border-top: 5px solid #ff3030; opacity: .9; animation: fadeout .9s forwards; }
+.dmgind .arc { position: absolute; left: -70px; top: -70px; width: 140px; height: 140px; border-radius: 50%; border-top: 5px solid #ff3030; opacity: .9; animation: fadeout .9s forwards; filter: drop-shadow(0 0 4px #ff000088); }
+/* arrow in the middle of the arc, pointing out toward whoever is shooting you */
+.dmgind .arc::after { content: ''; position: absolute; left: 50%; top: -19px; transform: translateX(-50%); border: 9px solid transparent; border-bottom: 13px solid #ff3030; border-top: 0; }
 @keyframes fadeout { to { opacity: 0; } }
 .tag { position: absolute; bottom: 84px; left: 16px; font-size: 12px; color: #fffa; }
 .powers { position: absolute; left: 16px; bottom: 96px; display: flex; flex-direction: column; gap: 4px; }
@@ -360,3 +362,5 @@ body.is-touch .kb-only { display: none; }
   .lobby-teams { gap: 6px; } #scr-lobby .sub { font-size: 11px; }
   #scr-setup { overflow-y: auto; }
 }
+#touch.inboat .tbtn[data-b="vfire"] { display: none !important; }
+#touch.invehicle .tbtn[data-b="jump"] { display: none; }
